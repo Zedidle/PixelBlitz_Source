@@ -70,29 +70,50 @@ void UPXGameInstance::StartNewGame(FString LevelTableName)
 	PXSG->Main_TotalInit(LevelType == ELevelType::Arena ? ESaveDomain::Arena : ESaveDomain::Race);
 
 	PXSG->GetMainData()->RemLevels.Empty();
-	TArray<FLevelData> LevelDataArray = DataTableSubsystem->GetRowMap<FLevelData>(LevelData);
-	LevelDataArray.Sort([](const FLevelData& A, const FLevelData& B)
+
+	// 行 = 关卡序号（L1_Race…L5_Race），行内 LevelInstanceNames = 同规模/同难度候选池
+	// 推进键 = 行名（候选池允许跨行重叠，实例名不能作键）；运行时加载该行时随机加载其一
+	struct FLevelRowEntry
 	{
-		if (A.LevelOrder != B.LevelOrder)
+		FName RowName;
+		FLevelData Data;
+	};
+	TArray<FLevelRowEntry> LevelRows;
+	for (const FName& RowName : LevelData->GetRowNames())
+	{
+		if (const FLevelData* RowData = LevelData->FindRow<FLevelData>(RowName, TEXT("StartNewGame")))
 		{
-			if (A.LevelOrder == INDEX_NONE)
+			LevelRows.Add({RowName, *RowData});
+		}
+	}
+
+	LevelRows.Sort([](const FLevelRowEntry& A, const FLevelRowEntry& B)
+	{
+		if (A.Data.LevelOrder != B.Data.LevelOrder)
+		{
+			if (A.Data.LevelOrder == INDEX_NONE)
 			{
 				return false;
 			}
 
-			if (B.LevelOrder == INDEX_NONE)
+			if (B.Data.LevelOrder == INDEX_NONE)
 			{
 				return true;
 			}
 
-			return A.LevelOrder < B.LevelOrder;
+			return A.Data.LevelOrder < B.Data.LevelOrder;
 		}
 
-		return A.LevelInstanceName.ToString() < B.LevelInstanceName.ToString();
+		return A.RowName.ToString() < B.RowName.ToString();
 	});
-	for (auto& D : LevelDataArray)
+	for (const FLevelRowEntry& Row : LevelRows)
 	{
-		PXSG->GetMainData()->RemLevels.Add(D.LevelInstanceName);
+		if (Row.Data.LevelInstanceNames.IsEmpty())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[StartNewGame] 行无有效 LevelInstanceNames，跳过: %s"), *Row.RowName.ToString());
+			continue;
+		}
+		PXSG->GetMainData()->RemLevels.Add(Row.RowName);
 	}
 	
 	PXSG->SaveMainData();

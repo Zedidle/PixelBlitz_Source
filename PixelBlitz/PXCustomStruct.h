@@ -12,6 +12,7 @@ class ABasePXCharacter;
 class USoundCue;
 class ABaseSkill;
 class ABaseEnemy;
+class UDataTable;
 
 UCLASS()
 class PIXELBLITZ_API UPXCustomStruct : public UObject
@@ -99,8 +100,11 @@ public:
 	bool bLoadTestMap = false;
 
 	// 勾选 bLoadTestMap 后，进行测试，如果不选择，则默认测试 L_Test
-	UPROPERTY(EditAnywhere, Category=DefaultTestMap, meta=(AllowedClasses="/Script/Engine.World"))
-	FSoftObjectPath TestMap;
+	// 测试关卡表：行结构 FLevelData，按 LevelOrder 排序后读取首个有效行的首个 LevelInstanceNames 作为测试关卡
+	// RequiredAssetDataTags：资产选择器只允许行结构为 FLevelData 的 DataTable（DataTable 资产注册表自带 RowStructure 标签）
+	// 注意：USTRUCT 反射名去掉 F 前缀，标签实际值为 /Script/PixelBlitz.LevelData，不能写 FLevelData
+	UPROPERTY(EditAnywhere, Category=DefaultTestMap, meta=(RequiredAssetDataTags="RowStructure=/Script/PixelBlitz.LevelData"))
+	TObjectPtr<UDataTable> TestMap;
 
 };
 
@@ -771,8 +775,11 @@ struct FLevelData : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = WeaponData)
 	TSoftObjectPtr<USoundWave> BGM;
 
+	// 一行 = 一个关卡序号，行内多个实例名 = 同规模/同难度候选池（允许跨行重叠）：
+	// 运行时随机加载其中一个（其余仅作加载失败兜底），
+	// 推进存档（RemLevels）以行名作为该关卡序号的键
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = WeaponData)
-	FName LevelInstanceName;
+	TArray<FName> LevelInstanceNames;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = WeaponData)
 	FText LevelDisplayName;
@@ -892,15 +899,37 @@ struct FUDSLevelArgs : public FTableRowBase
 
 	// 多云时夜间额外亮度（L1 少云下为 0；若有乌云夜演出，该档需给值）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting")
-	float ExtraNightBrightnessWhenCloudy = 0.0f;
+	float ExtraNightBrightnessWhenCloudy = 20.0f;
 
 	// 阴天夜间亮度
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting")
-	float OvercastBrightnessNight = 0.2f;
+	float OvercastBrightnessNight = 0.5f;
 
 	// 太空层（星空）夜间亮度
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting")
 	float SpaceLayerBrightnessNight = 1.0f;
+
+	// ---- Exposure Bias（UDS 按时段/天气切曝光偏差，EV 值；Manual 曝光下的时段级补偿） ----
+	// 与 UDS 原生变量一一对应（接线时逐列写回 UDS actor 同名 float 属性）；
+	// 注意 DawnDusk 是时段级全局，会连坐晴天黎明/黄昏——过曝则把差值挪给 WeatherExposureOffset 的每天气系数
+	// L1 校准：DawnDusk=2.0（黎明×小雪实测，2026-11-26）；其余待校准
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting", meta = (DisplayName = "Exposure Bias Day"))
+	float ExposureBiasDay = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting", meta = (DisplayName = "Exposure Bias DawnDusk"))
+	float ExposureBiasDawnDusk = 2.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting", meta = (DisplayName = "Exposure Bias Night"))
+	float ExposureBiasNight = 2.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting", meta = (DisplayName = "Exposure Bias Cloudy"))
+	float ExposureBiasCloudy = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting", meta = (DisplayName = "Exposure Bias Foggy"))
+	float ExposureBiasFoggy = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting", meta = (DisplayName = "Exposure Bias Dusty"))
+	float ExposureBiasDusty = 0.0f;
 
 	// 备注：校准说明/日期，不参与逻辑
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting")
