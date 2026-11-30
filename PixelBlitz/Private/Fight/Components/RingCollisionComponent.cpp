@@ -241,16 +241,16 @@ void URingCollisionComponent::DrawRingDebug()
 	const FVector Bottom = Center - FVector(0.f, 0.f, HalfHeight);
 
 	// 外圈（红）：中心面 + 上下面
-	DrawDebugCircle(World, Center, OuterRadius, DebugSegments, FColor::Red, false, DebugLifeTime, DebugThickness);
-	DrawDebugCircle(World, Top, OuterRadius, DebugSegments, FColor::Red, false, DebugLifeTime, DebugThickness);
-	DrawDebugCircle(World, Bottom, OuterRadius, DebugSegments, FColor::Red, false, DebugLifeTime, DebugThickness);
+	DrawDebugCircle(World, Center, OuterRadius, DebugSegments, FColor::Red, false, DebugLifeTime, 0, DebugThickness, FVector(0, 1, 0), FVector(1, 0, 0), false);
+	DrawDebugCircle(World, Top, OuterRadius, DebugSegments, FColor::Red, false, DebugLifeTime, 0, DebugThickness, FVector(0, 1, 0), FVector(1, 0, 0), false);
+	DrawDebugCircle(World, Bottom, OuterRadius, DebugSegments, FColor::Red, false, DebugLifeTime, 0, DebugThickness, FVector(0, 1, 0), FVector(1, 0, 0), false);
 
 	// 内圈（黄）：安全区边界
 	if (Inner > 0.f)
 	{
-		DrawDebugCircle(World, Center, Inner, DebugSegments, FColor::Yellow, false, DebugLifeTime, DebugThickness);
-		DrawDebugCircle(World, Top, Inner, DebugSegments, FColor::Yellow, false, DebugLifeTime, DebugThickness);
-		DrawDebugCircle(World, Bottom, Inner, DebugSegments, FColor::Yellow, false, DebugLifeTime, DebugThickness);
+		DrawDebugCircle(World, Center, Inner, DebugSegments, FColor::Yellow, false, DebugLifeTime, 0, DebugThickness, FVector(0, 1, 0), FVector(1, 0, 0), false);
+		DrawDebugCircle(World, Top, Inner, DebugSegments, FColor::Yellow, false, DebugLifeTime, 0, DebugThickness, FVector(0, 1, 0), FVector(1, 0, 0), false);
+		DrawDebugCircle(World, Bottom, Inner, DebugSegments, FColor::Yellow, false, DebugLifeTime, 0, DebugThickness, FVector(0, 1, 0), FVector(1, 0, 0), false);
 	}
 
 	// 竖向连线（绿）：内外圆柱壁，每 45° 一根

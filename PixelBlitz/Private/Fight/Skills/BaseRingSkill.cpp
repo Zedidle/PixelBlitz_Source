@@ -11,6 +11,16 @@ ABaseRingSkill::ABaseRingSkill()
 {
 }
 
+void ABaseRingSkill::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (bAutoStartOnBeginPlay)
+	{
+		StartRingStrikes();
+	}
+}
+
 void ABaseRingSkill::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopRingStrikes();
@@ -28,7 +38,12 @@ void ABaseRingSkill::StartRingStrikes()
 {
 	UWorld* World = GetWorld();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(World)
+
+	if (bRingStrikesStarted) return;
+	bRingStrikesStarted = true;
+
 	StopRingStrikes();
+	CurrentRingStrikeIndex = INDEX_NONE;
 
 	for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num(); ++SegmentIndex)
 	{
@@ -57,6 +72,11 @@ void ABaseRingSkill::StopRingStrikes()
 	SegmentTimers.Empty();
 }
 
+int32 ABaseRingSkill::GetCurrentRingStrikeIndex() const
+{
+	return CurrentRingStrikeIndex;
+}
+
 void ABaseRingSkill::ExecuteRingStrike(int SegmentIndex)
 {
 	if (!Segments.IsValidIndex(SegmentIndex)) return;
@@ -65,13 +85,24 @@ void ABaseRingSkill::ExecuteRingStrike(int SegmentIndex)
 	AActor* OwnerActor = GetOwner();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(OwnerActor)
 
-	// 段起手钩子（VFX/挥砍表现）
+	// 当前段索引 = Segments 数组下标，供表现层订阅
+	CurrentRingStrikeIndex = SegmentIndex;
+
+	// 段起手钩子（VFX/挥砍表现）+ 对外广播（参数为 Segments 下标）
 	BP_OnRingStrikeBegin(SegmentIndex);
+	OnRingStrikeTriggered.Broadcast(SegmentIndex);
 
 	// 段参数覆盖：<=0 回退默认值
 	const float InnerRadius = Segment.InnerRadius > 0.f ? Segment.InnerRadius : DefaultInnerRadius;
 	const float OuterRadius = Segment.OuterRadius > 0.f ? Segment.OuterRadius : DefaultOuterRadius;
 	const float HalfHeight = Segment.HalfHeight > 0.f ? Segment.HalfHeight : DefaultHalfHeight;
+
+	// 每段各自生成环状斩击 Niagara，缩放直接取该段 Scale3D
+	if (Segment.RingNiagara)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Segment.RingNiagara,
+			GetRingCenter(), FRotator::ZeroRotator, Segment.Scale3D);
+	}
 
 	// 临时环查询：球形 Overlap 粗筛 + 内半径剔除成环；CampFilterOwner 传 Owner 做阵营过滤并自动忽略自身
 	const TArray<AActor*>& IgnoreList = bHitEachActorOnce ? ActorsEffected : TArray<AActor*>();
@@ -92,11 +123,6 @@ void ABaseRingSkill::ExecuteRingStrike(int SegmentIndex)
 			if (bHitEachActorOnce)
 			{
 				ActorsEffected.AddUnique(Target);
-			}
-
-			if (Segment.StrikeNiagara)
-			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Segment.StrikeNiagara, Target->GetActorLocation());
 			}
 
 			BP_OnRingStrikeHit(Target, SegmentIndex);

@@ -237,17 +237,22 @@ TArray<AActor*> UPXGameplayStatics::GetActorsInRing(const UObject* WorldContextO
 		const FVector Top = Center + FVector(0.f, 0.f, HalfHeight);
 		const FVector Bottom = Center - FVector(0.f, 0.f, HalfHeight);
 		const float Inner = (InnerRadius >= OuterRadius) ? 0.f : InnerRadius;
-		DrawDebugCircle(World, Center, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
-		DrawDebugCircle(World, Top, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
-		DrawDebugCircle(World, Bottom, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
+		DrawDebugCircle(World, Center, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
+		DrawDebugCircle(World, Top, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
+		DrawDebugCircle(World, Bottom, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
 		if (Inner > 0.f)
 		{
-			DrawDebugCircle(World, Center, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
-			DrawDebugCircle(World, Top, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
-			DrawDebugCircle(World, Bottom, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
+			DrawDebugCircle(World, Center, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
+			DrawDebugCircle(World, Top, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
+			DrawDebugCircle(World, Bottom, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
 		}
-		DrawDebugLine(World, Bottom + FVector(OuterRadius, 0, 0), Top + FVector(OuterRadius, 0, 0), FColor::Green, false, DebugDrawDuration, 0, 2.f);
-		DrawDebugLine(World, Bottom - FVector(OuterRadius, 0, 0), Top - FVector(OuterRadius, 0, 0), FColor::Green, false, DebugDrawDuration, 0, 2.f);
+		// 柱壁竖线：每 90° 一根（0/90/180/270）
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const float AngleRad = FMath::DegreesToRadians(90.f * i);
+			const FVector DirXY(FMath::Cos(AngleRad), FMath::Sin(AngleRad), 0.f);
+			DrawDebugLine(World, Bottom + DirXY * OuterRadius, Top + DirXY * OuterRadius, FColor::Green, false, DebugDrawDuration, 0, 2.f);
+		}
 	}
 
 	return OutActors;

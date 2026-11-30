@@ -7,6 +7,9 @@
 #include "Fight/Skills/BaseSkill.h"
 #include "BaseRingSkill.generated.h"
 
+// 每段环打击触发时广播，SegmentIndex 为该段在 Segments 数组中的下标
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnRingStrikeTriggered, int32, SegmentIndex);
+
 /**
  * 分段环打击配置
  * Delay 为该段相对技能启动的延时；环半径 <=0 时回退到技能默认值
@@ -38,9 +41,13 @@ struct FRingStrikeSegment
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float HalfHeight = -1.f;
 
-	// 命中目标时在其位置生成的受击特效
+	// 该段生成的环状斩击 Niagara（每段各自一份，段触发时生成）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UNiagaraSystem* StrikeNiagara = nullptr;
+	UNiagaraSystem* RingNiagara = nullptr;
+
+	// 生成时的缩放（直接作为 SpawnSystemAtLocation 的 Scale）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FVector Scale3D = FVector::OneVector;
 };
 
 /**
@@ -93,11 +100,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Skill|Ring", meta=(AllowPrivateAccess=true))
 	bool bHitEachActorOnce = false;
 
-	UPROPERTY(BlueprintReadWrite, Category="Skill|Ring", meta=(ExposeOnSpawn))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Skill|Ring")
 	bool bDrawDebugRing = false;
 
 	UPROPERTY(BlueprintReadWrite, Category="Skill|Ring", meta=(ExposeOnSpawn))
 	float DebugDrawDuration = 3.f;
+
+	// 生成后自动按各段 Delay 启动；BP 里再调 StartRingStrikes 会被忽略，避免重复触发
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Skill|Ring")
+	bool bAutoStartOnBeginPlay = true;
 
 	// ---- API ----
 
@@ -109,16 +120,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Skill|Ring")
 	void StopRingStrikes();
 
-	// 立即执行第 SegmentIndex 段；也可由 AnimNotify 逐帧驱动，完全绕开 Delay
+	// 立即执行第 SegmentIndex 段；由 StartRingStrikes 按各段 Delay 定时调用
 	UFUNCTION(BlueprintCallable, Category="Skill|Ring")
 	void ExecuteRingStrike(int SegmentIndex);
+
+	// 每段触发时广播，参数为该段在 Segments 数组中的下标（0,1,2...）
+	UPROPERTY(BlueprintAssignable, Category="Skill|Ring")
+	FOnRingStrikeTriggered OnRingStrikeTriggered;
+
+	// 当前正在触发的段索引（Segments 数组下标；-1 = 尚未触发）
+	UPROPERTY(BlueprintReadOnly, Category="Skill|Ring")
+	int32 CurrentRingStrikeIndex = INDEX_NONE;
 
 	// 当前环心（bCenterFollowOwner 时取 Owner 位置，否则技能 Actor 位置）
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Skill|Ring")
 	FVector GetRingCenter() const;
 
+	// 读取当前段索引（Segments 数组下标；-1 = 尚未触发）
+	UFUNCTION(BlueprintPure, Category="Skill|Ring")
+	int32 GetCurrentRingStrikeIndex() const;
+
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	// 已启动标记（防止 BeginPlay 自动启动与 BP 手动调用重复触发）
+	bool bRingStrikesStarted = false;
 
 	// 跨段去重记录（bHitEachActorOnce=true 时生效）
 	UPROPERTY(BlueprintReadOnly)
