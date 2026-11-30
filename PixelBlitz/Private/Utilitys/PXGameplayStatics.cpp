@@ -5,6 +5,9 @@
 
 #include "CommonInputSubsystem.h"
 #include "CommonUIExtensions.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/OverlapResult.h"
+#include "Interfaces/Fight_Interface.h"
 #include "PixelBlitz.h"
 #include "Core/PXGameMode.h"
 #include "Core/PXGameState.h"
@@ -154,5 +157,99 @@ bool UPXGameplayStatics::IsGamepadControlling(const UObject* WorldContextObject)
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN_VAL(PXPlayerController, false)
 
 	return InputSubsystem->GetCurrentInputType() == ECommonInputType::Gamepad;
+}
+
+// ---- 圆柱环碰撞检测（临时查询）----
+
+bool UPXGameplayStatics::IsLocationInRing(const FVector& Center, const FVector& Point,
+	float InnerRadius, float OuterRadius, float HalfHeight, bool bIgnoreHeight)
+{
+	// XY 平面环判定（DistXY 自动忽略 Z）
+	const float DistXY = FVector::DistXY(Center, Point);
+	const float Inner = (InnerRadius >= OuterRadius) ? 0.f : InnerRadius;
+	if (DistXY <= Inner || DistXY > OuterRadius)
+	{
+		return false;
+	}
+
+	// 高度判定
+	if (!bIgnoreHeight && FMath::Abs(Point.Z - Center.Z) > HalfHeight)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+TArray<AActor*> UPXGameplayStatics::GetActorsInRing(const UObject* WorldContextObject, const FVector& Center,
+	float InnerRadius, float OuterRadius, float HalfHeight, bool bIgnoreHeight,
+	const TArray<AActor*>& ActorsToIgnore, TEnumAsByte<ECollisionChannel> DetectionChannel,
+	AActor* CampFilterOwner, bool bDrawDebug, float DebugDrawDuration)
+{
+	TArray<AActor*> OutActors;
+	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN_VAL(World, OutActors)
+
+	// 粗筛：外半径球体 Overlap
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams QueryParams(TEXT("GetActorsInRing"), false);
+	QueryParams.AddIgnoredActors(ActorsToIgnore);
+	if (CampFilterOwner)
+	{
+		QueryParams.AddIgnoredActor(CampFilterOwner);
+	}
+
+	World->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity,
+		FCollisionObjectQueryParams(DetectionChannel), FCollisionShape::MakeSphere(OuterRadius), QueryParams);
+
+	// 精筛：环剔除（内半径 + 高度）+ 阵营（同 FightComponent 规则）
+	FGameplayTagContainer EnemyTags;
+	if (CampFilterOwner && CampFilterOwner->Implements<UFight_Interface>())
+	{
+		EnemyTags = IFight_Interface::Execute_GetEnemyCamp(CampFilterOwner);
+	}
+
+	TSet<AActor*> UniqueActors;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* HitActor = Overlap.GetActor();
+		if (!HitActor || UniqueActors.Contains(HitActor) || !IsLocationInRing(Center, HitActor->GetActorLocation(), InnerRadius, OuterRadius, HalfHeight, bIgnoreHeight))
+		{
+			continue;
+		}
+
+		if (!EnemyTags.IsEmpty())
+		{
+			if (!HitActor->Implements<UFight_Interface>() ||
+				!IFight_Interface::Execute_GetOwnCamp(HitActor).HasAny(EnemyTags))
+			{
+				continue;
+			}
+		}
+
+		UniqueActors.Add(HitActor);
+		OutActors.Add(HitActor);
+	}
+
+	if (bDrawDebug)
+	{
+		// 外圈（红）+ 内圈（黄）+ 上下双圈标圆柱高度
+		const FVector Top = Center + FVector(0.f, 0.f, HalfHeight);
+		const FVector Bottom = Center - FVector(0.f, 0.f, HalfHeight);
+		const float Inner = (InnerRadius >= OuterRadius) ? 0.f : InnerRadius;
+		DrawDebugCircle(World, Center, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
+		DrawDebugCircle(World, Top, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
+		DrawDebugCircle(World, Bottom, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
+		if (Inner > 0.f)
+		{
+			DrawDebugCircle(World, Center, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
+			DrawDebugCircle(World, Top, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
+			DrawDebugCircle(World, Bottom, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
+		}
+		DrawDebugLine(World, Bottom + FVector(OuterRadius, 0, 0), Top + FVector(OuterRadius, 0, 0), FColor::Green, false, DebugDrawDuration, 0, 2.f);
+		DrawDebugLine(World, Bottom - FVector(OuterRadius, 0, 0), Top - FVector(OuterRadius, 0, 0), FColor::Green, false, DebugDrawDuration, 0, 2.f);
+	}
+
+	return OutActors;
 }
 

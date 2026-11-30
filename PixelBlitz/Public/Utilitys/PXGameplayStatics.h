@@ -84,5 +84,22 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "PXGameplayStatics", meta=(WorldContext="WorldContextObject"))
 	static bool IsGamepadControlling(const UObject* WorldContextObject);
 
+	// ---- 圆柱环碰撞检测（临时查询：调用时才算、算完即走，无常驻组件/无 Tick）----
+
+	// 世界坐标点是否在圆柱环内（InnerRadius < XY距离 <= OuterRadius，且 |Z-环心Z| <= HalfHeight）
+	// InnerRadius >= OuterRadius 时按实心圆盘处理
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "PXGameplayStatics|Fight")
+	static bool IsLocationInRing(const FVector& Center, const FVector& Point,
+		float InnerRadius, float OuterRadius, float HalfHeight = 150.f, bool bIgnoreHeight = false);
+
+	// 获取圆柱环内所有 Actor：以 Center 为心做 OuterRadius 球体 Overlap 粗筛，
+	// 再做环剔除（内半径 + 高度）精筛；CampFilterOwner 实现 IFight_Interface 时按其 GetEnemyCamp 过滤阵营
+	// （ActorsToIgnore 需显式传入，与 SphereTraceMulti 风格一致）
+	UFUNCTION(BlueprintCallable, Category = "PXGameplayStatics|Fight", meta=(WorldContext="WorldContextObject"))
+	static TArray<AActor*> GetActorsInRing(const UObject* WorldContextObject, const FVector& Center,
+		float InnerRadius, float OuterRadius, float HalfHeight, bool bIgnoreHeight,
+		const TArray<AActor*>& ActorsToIgnore, TEnumAsByte<ECollisionChannel> DetectionChannel = ECC_Pawn,
+		AActor* CampFilterOwner = nullptr, bool bDrawDebug = false, float DebugDrawDuration = 3.f);
+
 	
 };
