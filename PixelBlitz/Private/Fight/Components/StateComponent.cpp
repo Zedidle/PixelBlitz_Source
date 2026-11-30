@@ -26,6 +26,8 @@
 #include "TimerManager.h"
 #include "Utilitys/DebugFuncLab.h"
 #include "Utilitys/PXGameplayStatics.h"
+#include "Enemy/BaseEnemy.h"
+#include "Enemy/EnemyDataAsset.h"
 
 #define LOCTEXT_NAMESPACE "PX"
 
@@ -306,11 +308,24 @@ void UStateComponent::DecreaseHP(int Damage, AActor* Maker, const FVector Knockb
 		const UPXResourceDataAsset* ResourceDataAsset = Settings->ResourceDataAsset.LoadSynchronous();
 		CHECK_RAW_POINTER_IS_VALID_OR_RETURN(ResourceDataAsset)
 		
+		// 怪物受击时套用其 DataAsset 配置的血液颜色（与 NS_Die 同源）。
+		// 定稿：此处有意直接反向 cast ABaseEnemy 取配置（单一消费者，直观高效），
+		// 不走 Fight_Interface 间接层；若未来出现第二种 Owner 类型再考虑接口化。
+		const ABaseEnemy* Enemy = Cast<ABaseEnemy>(Owner);
+		const UEnemyDataAsset* EnemyData = Enemy ? Enemy->GetDataAsset() : nullptr;
+
 		if ( ChangedValue < 10)
 		{
 			if (UNiagaraSystem* NS_HitBlood_Little = ResourceDataAsset->NS_HitBlood_Little.LoadSynchronous())
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_HitBlood_Little, Owner->GetActorLocation());
+				if (UNiagaraComponent* NSEffect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_HitBlood_Little, Owner->GetActorLocation()))
+				{
+					if (EnemyData)
+					{
+						NSEffect->SetVariableLinearColor(TEXT("ColorA"), EnemyData->NSDieColorA);
+						NSEffect->SetVariableLinearColor(TEXT("ColorB"), EnemyData->NSDieColorB);
+					}
+				}
 			}
 		}
 		else
@@ -320,7 +335,15 @@ void UStateComponent::DecreaseHP(int Damage, AActor* Maker, const FVector Knockb
 				if (UNiagaraSystem* NS_HitBlood = ResourceDataAsset->NS_HitBlood.LoadSynchronous())
 				{
 					UNiagaraComponent* NSEffect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_HitBlood, Owner->GetActorLocation());
-					NSEffect->SetVariableVec3(FName("Dir"), (Owner->GetActorLocation() - Maker->GetActorLocation()).GetSafeNormal()) ;
+					if (NSEffect)
+					{
+						NSEffect->SetVariableVec3(FName("Dir"), (Owner->GetActorLocation() - Maker->GetActorLocation()).GetSafeNormal());
+						if (EnemyData)
+						{
+							NSEffect->SetVariableLinearColor(TEXT("ColorA"), EnemyData->NSDieColorA);
+							NSEffect->SetVariableLinearColor(TEXT("ColorB"), EnemyData->NSDieColorB);
+						}
+					}
 				}
 			}
 		}
