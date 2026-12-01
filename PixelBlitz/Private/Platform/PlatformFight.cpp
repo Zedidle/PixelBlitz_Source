@@ -199,6 +199,18 @@ void APlatformFight::NotifyActorEndOverlap(AActor* OtherActor)
 	Super::NotifyActorEndOverlap(OtherActor);
 	if (OtherActor == PXCharacter && Enemies.Num() > 0)
 	{
+		// 逃出惩罚：怪物未清空时离开战斗区，按 EscapeDamage 扣血（走常规受击结算，
+		// 不 bForce，尊重无敌帧/护盾；零击退）。
+		// 保底规则：至多扣到剩 1 点生命，不致死。
+		if (EscapeDamage > 0 && IsValid(PXCharacter->StateComponent))
+		{
+			const int ClampedDamage = FMath::Min(EscapeDamage, FMath::Max(PXCharacter->StateComponent->GetHP() - 1, 0));
+			if (ClampedDamage > 0)
+			{
+				PXCharacter->StateComponent->DecreaseHP(ClampedDamage, this, FVector::ZeroVector);
+			}
+		}
+
 		// 玩家逃出战斗区：区内怪物放弃目标归位巡逻，不允许追出战斗区
 		for (ABaseEnemy* Enemy : Enemies)
 		{
