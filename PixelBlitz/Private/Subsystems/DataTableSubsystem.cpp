@@ -357,23 +357,14 @@ void UDataTableSubsystem::LoadBuffOnWidgetData()
 	}
 }
 
-const FBuffOnWidget* UDataTableSubsystem::GetBuffOnWidgetDataByTag(const FGameplayTag& Tag)
+const FBuffOnWidget UDataTableSubsystem::GetBuffOnWidgetDataByTag(const FGameplayTag& Tag)
 {
 	if (!Tag2BuffOnWidgetData.Contains(Tag))
 	{
 		LoadBuffOnWidgetData();
 	}
 
-	return Tag2BuffOnWidgetData.Find(Tag);
-}
-
-FLinearColor UDataTableSubsystem::GetBuffOnWidgetColorByTag(const FGameplayTag& Tag) const
-{
-	if (const FBuffOnWidget* Data = const_cast<UDataTableSubsystem*>(this)->GetBuffOnWidgetDataByTag(Tag))
-	{
-		return Data->Color;
-	}
-	return FLinearColor::White;
+	return Tag2BuffOnWidgetData.FindRef(Tag);
 }
 
 void UDataTableSubsystem::LoadNPCData()

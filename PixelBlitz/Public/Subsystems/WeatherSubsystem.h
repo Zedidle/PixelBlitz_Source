@@ -13,6 +13,7 @@
 class UMaterialInterface;
 class UNiagaraSystem;
 class APointLight;
+class UBuffComponent;
 
 // 纯打光方案（用户裁决 2026-11-27）：UDS/UDW 资产与运行时参数零改动，
 // 暗档×雨/雪的粒子可见性只靠跟随相机的点光实现
@@ -39,21 +40,26 @@ class PIXELBLITZ_API UDayTimeEffectSight : public UPrimaryDataAsset
 
 public:
 
-	// 后续扩展 TArray<FAttributeEffect> ?
+	// 各时辰可配多条属性效果（元素自带 EffectedAttribute / Percent / Value / Duration）
+	// 默认值沿用原实机口径：属性为 CurSight（原代码忽略 DA 属性、硬编码视线），数值不变
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FAttributeEffect DawnEffect = {EPXAttribute::CurSpeed, 0.05f, 10.0f};
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FAttributeEffect LightEffect = {EPXAttribute::CurSpeed, 0.05, 20.0f};
+	TArray<FAttributeEffect> DawnEffects = { FAttributeEffect(EPXAttribute::CurSight, 0.05f, 10.0f) };
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FAttributeEffect DuskEffect = {EPXAttribute::CurSpeed, -0.05, -10.0f};
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FAttributeEffect NightEffect = {EPXAttribute::CurSpeed, -0.05, -20.0f};
+	TArray<FAttributeEffect> LightEffects = { FAttributeEffect(EPXAttribute::CurSight, 0.05f, 20.0f) };
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TMap<EDayTimeType, FText> DayTime2Name;	
+	TArray<FAttributeEffect> DuskEffects = { FAttributeEffect(EPXAttribute::CurSight, -0.05f, -10.0f) };
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TArray<FAttributeEffect> NightEffects = { FAttributeEffect(EPXAttribute::CurSight, -0.05f, -20.0f) };
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TMap<EDayTimeType, FText> DayTime2Name;
+
+	// 各时辰 BUFF 的专用简洁描述（暂停界面 BUFF 列；与 DayTime2Name 按键对应）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TMap<EDayTimeType, FText> DayTime2Desc;
 
 	// 粒子点光分档：未配置的档位走 C++ 默认表（夜 30 / 晨昏 15 / 白天 0）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather | Particle")
@@ -72,7 +78,16 @@ class PIXELBLITZ_API UWeatherSubsystem : public UGameInstanceSubsystem
 	
 public:
 
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="WeatherSystem", meta=(WorldContext="WorldContextObject"))
 	static UWeatherSubsystem* GetInstance(const UObject* WorldContextObject);
+
+	// 环境 BUFF 显示统一入口：Name/Desc/Color 从 DA_DayTimeEffect / GameState 天气配置取，
+	// C++（MakeWeatherEffect）与 BP（如月光蛊重建显示）共用，蓝图不再硬编码名字/描述
+	UFUNCTION(BlueprintCallable, Category="WeatherSystem", meta=(WorldContext="WorldContextObject"))
+	void AddDayTimeBuffOnWidget(const UObject* WorldContextObject, UBuffComponent* BuffComp);
+
+	UFUNCTION(BlueprintCallable, Category="WeatherSystem", meta=(WorldContext="WorldContextObject"))
+	void AddWeatherBuffOnWidget(const UObject* WorldContextObject, UBuffComponent* BuffComp);
 	
 	
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;

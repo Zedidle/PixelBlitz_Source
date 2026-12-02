@@ -45,9 +45,10 @@ void UTalentSelectItemWidget::NativeConstruct()
 	// 天赋块选择色泽基于 BuffOnWidget 表
 	if (UDataTableSubsystem* DataTableSubsystem = UDataTableSubsystem::GetInstance(this))
 	{
-		if (const FBuffOnWidget* BuffData = DataTableSubsystem->GetBuffOnWidgetDataByTag(TalentData.TalentTag))
+		const FBuffOnWidget BuffData = DataTableSubsystem->GetBuffOnWidgetDataByTag(TalentData.TalentTag);
+		if (BuffData.Tag.IsValid())
 		{
-			TalentColor = BuffData->Color;
+			TalentColor = BuffData.Color;
 		}
 		else
 		{

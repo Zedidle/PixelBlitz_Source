@@ -77,6 +77,26 @@ UWeatherSubsystem* UWeatherSubsystem::GetInstance(const UObject* WorldContextObj
 	return GameInstance->GetSubsystem<UWeatherSubsystem>();
 }
 
+void UWeatherSubsystem::AddDayTimeBuffOnWidget(const UObject* WorldContextObject, UBuffComponent* BuffComp)
+{
+	if (!BuffComp || !DayTimeEffectSight) return;
+	APXGameState* GS = UPXGameplayStatics::GetGameState(WorldContextObject);
+	if (!GS) return;
+
+	const FText Name = DayTimeEffectSight->DayTime2Name.FindRef(GS->DayTimeType);
+	const FText Desc = DayTimeEffectSight->DayTime2Desc.FindRef(GS->DayTimeType);
+	BuffComp->AddBuffOnWidget(DayTimeTag, Name.ToString(), FLinearColor::White, false, Desc);
+}
+
+void UWeatherSubsystem::AddWeatherBuffOnWidget(const UObject* WorldContextObject, UBuffComponent* BuffComp)
+{
+	if (!BuffComp) return;
+	APXGameState* GS = UPXGameplayStatics::GetGameState(WorldContextObject);
+	if (!GS) return;
+
+	BuffComp->AddBuffOnWidget(WeatherTag, GS->WeatherName.ToString(), FLinearColor::White, false, GS->WeatherDesc);
+}
+
 void UWeatherSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -355,24 +375,24 @@ void UWeatherSubsystem::MakeWeatherEffect()
 	
 	if (FoundActors.IsEmpty()) return;
 
-	FAttributeEffect DayTimeEffect;
+	const TArray<FAttributeEffect>* DayTimeEffects = nullptr;
 	FText DayTimeName = DayTimeEffectSight->DayTime2Name.FindRef(GS->DayTimeType);
 	// 时分影响
 	if (GS->DayTimeType == EDayTimeType::Dawn)
 	{
-		DayTimeEffect = DayTimeEffectSight->DawnEffect;
+		DayTimeEffects = &DayTimeEffectSight->DawnEffects;
 	}
 	else if (GS->DayTimeType == EDayTimeType::Light)
 	{
-		DayTimeEffect = DayTimeEffectSight->LightEffect;
+		DayTimeEffects = &DayTimeEffectSight->LightEffects;
 	}
 	else if (GS->DayTimeType == EDayTimeType::Dusk)
 	{
-		DayTimeEffect = DayTimeEffectSight->DuskEffect;
+		DayTimeEffects = &DayTimeEffectSight->DuskEffects;
 	}
 	else if (GS->DayTimeType == EDayTimeType::Night)
 	{
-		DayTimeEffect = DayTimeEffectSight->NightEffect;
+		DayTimeEffects = &DayTimeEffectSight->NightEffects;
 	}
 	
 	for (auto& Actor : FoundActors)
@@ -385,10 +405,17 @@ void UWeatherSubsystem::MakeWeatherEffect()
 		{
 			DayTimeNameString = DayTimeName.ToString();
 			BuffComp->RemoveBuff(DayTimeTag, true);
-			FAttributeEffect Effect = FAttributeEffect( EPXAttribute::CurSight, DayTimeEffect.EffectedPercent, DayTimeEffect.EffectedValue);
-			
-			BuffComp->AddAttributeEffect(DayTimeTag, Effect);
-			BuffComp->AddBuffOnWidget(DayTimeTag, DayTimeNameString, FLinearColor::White, false);
+
+			// 一档可配多条：逐条按元素自带属性施加（RemoveBuff 已把旧档全部清掉）
+			if (DayTimeEffects)
+			{
+				for (const FAttributeEffect& Effect : *DayTimeEffects)
+				{
+					BuffComp->AddAttributeEffect(DayTimeTag, Effect);
+				}
+			}
+
+			AddDayTimeBuffOnWidget(Actor, BuffComp);
 		}
 
 		// 天气影响
@@ -403,7 +430,7 @@ void UWeatherSubsystem::MakeWeatherEffect()
 			FAttributeEffect EffectSpeed = FAttributeEffect(EPXAttribute::CurSpeed, GS->WeatherEffect.MoveSpeedEffectPercent);
 			BuffComp->AddAttributeEffect(WeatherTag, EffectSpeed);
 			
-			BuffComp->AddBuffOnWidget(WeatherTag, WeatherNameString, FLinearColor::White, false);
+			AddWeatherBuffOnWidget(Actor, BuffComp);
 		}
 		
 		// 针对玩家的血量影响

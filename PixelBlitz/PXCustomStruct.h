@@ -620,6 +620,10 @@ struct FBuffOnWidget : public FTableRowBase
 	UPROPERTY(BlueprintReadWrite,EditAnywhere,Category="BuffOnWidget")
 	FText BuffName;
 
+	// 简洁专用的 BUFF 描述（暂停界面 BUFF 列用；与 Ability/Talent 的完整描述区分）
+	UPROPERTY(BlueprintReadWrite,EditAnywhere,Category="BuffOnWidget")
+	FText BuffDesc;
+
 	UPROPERTY(BlueprintReadWrite,EditAnywhere,Category="BuffOnWidget")
 	FGameplayTag Tag;
 
@@ -628,7 +632,11 @@ struct FBuffOnWidget : public FTableRowBase
 
 	UPROPERTY(BlueprintReadWrite,EditAnywhere,Category="BuffOnWidget")
 	bool Permanent = false;
-	
+
+	// 显示 ∞ 但可被局内移除（如月光蛊：攻击触发消耗、下轮刷新重现）；与 Permanent（永不移除）语义不同
+	UPROPERTY(BlueprintReadWrite,EditAnywhere,Category="BuffOnWidget")
+	bool ShowInfinite = false;
+
 };
 
 #pragma endregion

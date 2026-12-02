@@ -73,6 +73,40 @@ struct FAttributeEffectData
 	}
 };
 
+// 当前生效 BUFF 的显示信息（暂停界面 BUFF 列等查询用）
+USTRUCT(BlueprintType)
+struct FBuffDisplayInfo
+{
+	GENERATED_BODY()
+
+	FBuffDisplayInfo() = default;
+	FBuffDisplayInfo(const FGameplayTag& InTag, const FString& InBuffName, const FLinearColor& InColor, bool bInPermanent, const FText& InBuffDesc = FText(), bool bInDisplayInfinite = false)
+		: Tag(InTag), BuffName(FText::FromString(InBuffName)), Color(InColor), bPermanent(bInPermanent), BuffDesc(InBuffDesc), bDisplayInfinite(bInDisplayInfinite)
+	{
+	}
+
+	UPROPERTY(BlueprintReadOnly, Category="Buff")
+	FGameplayTag Tag;
+
+	UPROPERTY(BlueprintReadOnly, Category="Buff")
+	FText BuffName;
+
+	// BuffOnWidget 表的专用简洁描述
+	UPROPERTY(BlueprintReadOnly, Category="Buff")
+	FText BuffDesc;
+
+	UPROPERTY(BlueprintReadOnly, Category="Buff")
+	FLinearColor Color = FLinearColor::White;
+
+	// 剩余时长显示文本（GetActiveBuffInfos 格式化）：永久 / >900s → ∞；有剩余秒数 → 整数秒；纯展示型(取不到) → 留空
+	UPROPERTY(BlueprintReadOnly, Category="Buff")
+	FText RemainText;
+
+	// ---- 内部计算用，蓝图不可见 ----
+	bool bPermanent = false;
+	bool bDisplayInfinite = false;
+	float InternalRemainingTime = -1.f;
+};
 
 class UDataTableSettings;
 
@@ -93,6 +127,9 @@ class PIXELBLITZ_API UBuffComponent : public UActorComponent
 	// 配置针对每个属性的增减益状态效果
 	UPROPERTY()
 	TMap<EPXAttribute, TObjectPtr<UNiagaraComponent>> AttributeEnum2Niagara;
+
+	// 当前显示中的 BUFF 注册表（AddBuffOnWidget/RemoveBuffOnWidget 维护；与 HUD widget 是否存在无关）
+	TMap<FGameplayTag, FBuffDisplayInfo> ActiveBuffInfos;
 	
 public:	
 	// Sets default values for this component's properties
@@ -130,6 +167,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure)
 	bool BuffExist(FGameplayTag Tag) const;
 
+	// 暂停界面 BUFF 列查询：返回当前全部生效 BUFF，剩余时长已格式化为 RemainText（∞ / 秒数）
+	UFUNCTION(BlueprintPure, Category="Buff")
+	TArray<FBuffDisplayInfo> GetActiveBuffInfos() const;
+
 
 	UFUNCTION(BlueprintCallable)
 	void SetBuffStateWidgetVisibility(ESlateVisibility InVisibility);
@@ -148,9 +189,12 @@ public:
 	
 	
 	UFUNCTION(BlueprintCallable)
-	void AddBuffOnWidget(FGameplayTag Tag, const FString& BuffName, FLinearColor TextColor, bool Permanent);
+	void AddBuffOnWidget(FGameplayTag Tag, const FString& BuffName, FLinearColor TextColor, bool Permanent, const FText& BuffDesc = FText(), bool bShowInfinite = false);
 	void RemoveBuffOnWidget(FGameplayTag Tag, bool OnlySelf);
 
+	
+	UFUNCTION(BlueprintCallable, Category="Buff | BuffText")
+	void AddBuffByTagOverrideName(FGameplayTag Tag, bool bNeedPermanent = false, FString OverrideName = "");
 	
 	UFUNCTION(BlueprintCallable, Category="Buff | BuffText")
 	void AddBuffByTag(FGameplayTag Tag, bool bNeedPermanent = false);

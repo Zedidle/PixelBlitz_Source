@@ -222,6 +222,7 @@ void APXGameState::SetWeather(EWeatherDetail Weather)
 	}
 
 	WeatherName = WeatherData->WeatherName;
+	WeatherDesc = WeatherData->WeatherDesc;
 	WeatherType = WeatherData->WeatherType;
 	WeatherEffect = WeatherData->WeatherEffect;
 

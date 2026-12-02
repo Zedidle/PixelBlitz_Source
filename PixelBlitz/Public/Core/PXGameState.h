@@ -63,6 +63,10 @@ struct FWeather: public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather")
 	FText WeatherName;
 
+	// 该天气 BUFF 的专用简洁描述（暂停界面 BUFF 列；与 WeatherName 同行配置）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather")
+	FText WeatherDesc;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather")
 	EWeather WeatherType = EWeather::Sunny;
 
@@ -126,7 +130,11 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather")
 	FText WeatherName;
-	
+
+	// 当前天气 BUFF 的描述（SetWeather 时从天气表行 WeatherDesc 缓存）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GameState | Weather")
+	FText WeatherDesc;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GameState | Weather")
 	EWeather WeatherType;
 	
