@@ -110,5 +110,25 @@ void UBasePlayerStatusWidget::UpdateDark_Implementation(float ViewWeekEffectPerc
 void UBasePlayerStatusWidget::SetViewEffect_Implementation(bool Show, FLinearColor Color, float LargeRadius,
                                                            float VelocitySpeed)
 {
-	
+
+}
+
+void UBasePlayerStatusWidget::OnPickGold_Implementation()
+{
+	// BP 覆写本事件时只有调用 Parent 才会进这里；计数刷新已由角色侧直接调 RefreshGoldNum 兜底
+	RefreshGoldNum();
+}
+
+void UBasePlayerStatusWidget::RefreshGoldNum()
+{
+	UE_LOG(LogTemp, Log, TEXT("[%s] RefreshGoldNum entered"), *GetName());
+
+	UGameInstance* GameInstance = GetGameInstance();
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(GameInstance);
+
+	UPXMainSaveGame* MainSaveGame = GameInstance->GetSubsystem<UPXSaveGameSubsystem>()->GetMainData();
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(MainSaveGame);
+
+	// 有意直接读 MainData：金币拾取数真源在此（RoundGoldNum 小关结算时才并入 JustPickedGolds，局内取两者之和）
+	RoundGoldNum = MainSaveGame->RoundGoldNum + MainSaveGame->JustPickedGolds;
 }

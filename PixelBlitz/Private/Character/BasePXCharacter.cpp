@@ -1893,6 +1893,12 @@ void ABasePXCharacter::OnPickGold_Implementation()
 	{
 		Execute_OnPickGold(AbilityComponent);
 	}
+	if (PlayerStatusWidget)
+	{
+		// 先走不可覆写的刷新函数保证计数一定更新，再发 BP 可覆写的表现事件（BP 覆写吞掉 Parent 也不影响数据）
+		PlayerStatusWidget->RefreshGoldNum();
+		PlayerStatusWidget->OnPickGold();
+	}
 }
 
 void ABasePXCharacter::OnSkillEffectBegin_Implementation()
