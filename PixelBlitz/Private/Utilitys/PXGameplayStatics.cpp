@@ -17,6 +17,8 @@
 #include "Player/PXLocalPlayer.h"
 #include "Player/PXPlayerState.h"
 #include "Settings/PXSettingsShared.h"
+#include "Settings/Config/PXCustomSettings.h"
+#include "Settings/Config/PXGameDataAsset.h"
 #include "Utilitys/DebugFuncLab.h"
 
 class APXPlayerController;
@@ -130,8 +132,34 @@ void UPXGameplayStatics::UnChoiceTalent(const UObject* WorldContextObject, FGame
 {
 	if (UPXBasicBuildSaveGame* SG = UPXSaveGameSubSystemFuncLib::GetBasicBuildData(WorldContextObject))
 	{
-		SG->ChosenTalents.Remove(Tag);		
+		SG->ChosenTalents.Remove(Tag);
 	}
+}
+
+FLinearColor UPXGameplayStatics::GetAbilityQualityColor(EAbilityQuality Quality)
+{
+	// 纯取配置，不需要 WorldContext；配置链与 PXGameMode 一致：Settings → GameDataAsset.LoadSynchronous
+	if (const UPXGameDataAsset* GameData = GetDefault<UPXCustomSettings>()->GameDataAsset.LoadSynchronous())
+	{
+		if (const FLinearColor* Found = GameData->AbilityQualityColors.Find(Quality))
+		{
+			return *Found;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[PXGameplayStatics] AbilityQualityColors 缺少品阶 %d 的配置项，返回白色兜底"), (int32)Quality);
+	}
+	return FLinearColor::White;
+}
+
+int32 UPXGameplayStatics::GetAbilityLevel(const FGameplayTag& AbilityTag)
+{
+	// 与 AbilityComponent 里设置 Skill->SetLevel 的解析口径一致：按 ".Level" 拆分，尾部数字即等级
+	FString Parent;
+	FString Level;
+	if (!AbilityTag.ToString().Split(TEXT(".Level"), &Parent, &Level))
+	{
+		return 1;
+	}
+	return FCString::Atoi(*Level);
 }
 
 void UPXGameplayStatics::SpawnForceFeedbackAttached(const UObject* WorldContextObject, UForceFeedbackEffect* ForceFeedbackEffect, USceneComponent* AttachToComponent)
