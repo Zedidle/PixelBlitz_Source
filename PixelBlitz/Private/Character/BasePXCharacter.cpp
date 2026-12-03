@@ -66,6 +66,7 @@
 #include "UI/UIManager.h"
 #include "Utilitys/CommonFuncLib.h"
 #include "Utilitys/DebugFuncLab.h"
+#include "Utilitys/GoldEconomyFuncLib.h"
 #include "Utilitys/PXGameplayStatics.h"
 #include "Utilitys/SoundFuncLib.h"
 #include "Utilitys/UserWidgetFuncLib.h"
@@ -999,6 +1000,14 @@ FVector ABasePXCharacter::GetAttackRepel_Implementation()
 
 void ABasePXCharacter::Revive_Implementation()
 {
+	// 金币替身每条命一次：原地复活/复活点复活均汇到此处，复活即恢复可用
+	bGoldSubstituteUsedThisLife = false;
+	// 替身触发时消耗掉了 Buff 图标，复活且本局仍选中该天赋则恢复 HUD 显示（对应 InitTalents 的 InitBuffOnWidget）
+	if (UGoldEconomyFuncLib::HasGoldSubstituteTalent(this) && BuffComponent)
+	{
+		BuffComponent->AddBuffByTag(TAG("Ability.GoldSubstitute"));
+	}
+
 	if (StateComponent)
 	{
 		StateComponent->SetHP(StateComponent->GetMaxHP());
@@ -1219,6 +1228,55 @@ void ABasePXCharacter::OnHPChanged(int32 OldValue, int32 NewValue)
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(CustomSettings)
 	UPXForceFeedbackEffectDataAsset* ForceFeedbackEffectDataAsset = CustomSettings->ForceFeedbackEffectDataAsset.LoadSynchronous();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(ForceFeedbackEffectDataAsset)
+
+	// 金币替身（Ability.GoldSubstitute）：致命伤时消耗金币抵缺口保 1 HP。
+	// 判定 = ChosenTalents 含天赋 Tag + 该命未消耗（bGoldSubstituteUsedThisLife）；游戏内天赋界面选中即生效。
+	// Talent 表 Timing 列填「死亡时」仅作配表语义标注，本逻辑不读 FTalent、也不挂 EAbilityTiming::Dying：
+	// 标准 Dying 派发点在下方 SetDead(true) 之后（AbilityComponent::OnDying），死亡已提交且拿不到 HP 变化值，
+	// 救不回也算不出缺口。拦截必须早于下方 PlayerDie 力反馈与 SetDead(true)。
+	// 缺口 = 伤害 - (OldValue - 1)（设计公式「伤害 - (当前HP - 1)」）。真实伤害由 DecreaseHP 在把 HP
+	// floor 到 0 之前记录进 StateComponent->PendingLethalDamage（属性层只看得到 floor 后的减量，超额伤害丢失）。
+	// 跌落死亡不抵扣（与复活排除共用 DieByFalling 标志）；不足即死亡、机会作废、金币不动（TrySpendGold 事务性）。
+	if (NewValue <= 0 && !StateComponent->DieByFalling
+		&& !bGoldSubstituteUsedThisLife
+		&& UGoldEconomyFuncLib::HasGoldSubstituteTalent(this))
+	{
+		// 伤害取 DecreaseHP 记录的真实值；兜底用 OldValue - NewValue（= OldValue，因 NewValue 已 floor 0）
+		int32 Damage = OldValue - NewValue;
+		if (StateComponent->PendingLethalDamage > 0)
+		{
+			Damage = StateComponent->PendingLethalDamage;
+			StateComponent->PendingLethalDamage = 0;
+		}
+		const int32 Shortfall = FMath::Max(1, Damage - (OldValue - 1));
+
+		if (UGoldEconomyFuncLib::TrySpendGold(this, Shortfall))
+		{
+			bGoldSubstituteUsedThisLife = true;
+			// SetHP(1) 递归进入本函数：此时 bDead 仍为 false，NewValue=1 走恢复分支并自然置 HasOneHealthPoint
+			StateComponent->SetHP(1);
+			// 消耗掉本命的替身 Buff 图标；复活时（Revive_Implementation）若本局仍选中则恢复
+			if (BuffComponent)
+			{
+				BuffComponent->RemoveBuff(FName("Ability.GoldSubstitute"));
+			}
+			// 刷新 HUD 随身钱包显示（TrySpendGold 只改 MainData，不触发捡金币的刷新链路）。
+			// 与金币拾取流程逐字一致：RefreshGoldNum 保数据必更新，OnPickGold 触发 BP 覆写刷新显示文本
+			if (PlayerStatusWidget)
+			{
+				PlayerStatusWidget->RefreshGoldNum();
+				PlayerStatusWidget->OnPickGold();
+			}
+			UCommonFuncLib::SpawnFloatingText(
+				FText::FromString(FString::Printf(TEXT("-%d"), Shortfall)),
+				GetActorLocation(), FLinearColor(1.0f, 0.8f, 0.0f, 1.0f));
+			if (Execute_GetOwnCamp(this).HasTag(TAG("Player")) || GetController()->IsLocalController())
+			{
+				UPXGameplayStatics::SpawnForceFeedbackAttached(this, ForceFeedbackEffectDataAsset->HugeDamage.LoadSynchronous(), Owner->GetRootComponent());
+			}
+			return;
+		}
+	}
 
 
 	if (NewValue < OldValue && (Execute_GetOwnCamp(this).HasTag(TAG("Player")) || GetController()->IsLocalController()))

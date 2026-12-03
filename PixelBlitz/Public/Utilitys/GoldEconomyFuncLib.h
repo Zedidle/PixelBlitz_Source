@@ -12,7 +12,10 @@
  * - 带入上限 = BasicBuildSave->DefaultCarryGoldCap（默认 50；只约束带入，局内拾取无上限）
  * - 入罐只发生在局结束：通关（DealUI 关卡队列空）/ 5 命耗尽死亡（OnPlayerDead End=true）
  *   → SettleRunGoldToBank；死亡且未解锁逃税时钱包 ×50% 入罐，否则 100%
- * 天赋依赖：逃税 = Ability.TaxEvade（读 BasicBuildSave->UnlockedTalents，天赋 GA 未实装前置判定已可用）
+ * 天赋依赖：逃税 = Ability.TaxEvade、金币替身 = Ability.GoldSubstitute
+ * 生效口径统一 = BasicBuildSave->ChosenTalents（本局选中，与 AbilityComponent::InitTalents 同源），
+ * 天赋界面选中后即生效；Tag 未注册/未实装时静默判 false。
+ * 注意：Talent 表 Timing 列（如金币替身填「死亡时」）仅作配表语义标注，判定代码不读 FTalent。
  */
 UCLASS(Abstract)
 class PIXELBLITZ_API UGoldEconomyFuncLib : public UObject
@@ -31,6 +34,15 @@ public:
 	// 是否解锁逃税天赋（Ability.TaxEvade）：死亡结算 100% 带出
 	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
 	static bool HasTaxEvadeTalent(const UObject* WorldContext);
+
+	// 是否解锁金币替身天赋（Ability.GoldSubstitute）：致命伤时消耗金币抵缺口保 1 HP
+	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static bool HasGoldSubstituteTalent(const UObject* WorldContext);
+
+	// 事务性扣款：从随身钱包（先 JustPickedGolds 后 RoundGoldNum）扣除 Amount。
+	// 余额不足时不扣任何一分（整笔回滚）返回 false，由调用方决定走死亡等兜底。
+	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static bool TrySpendGold(const UObject* WorldContext, int Amount);
 
 	// 新局开局：从存钱罐带入 min(罐余额, 上限) 到随身钱包（罐同步扣减——局内持有期间暴露于死亡税），
 	// 并清零局内实时拾取；返回带入数额。仅正式局（StartNewGame 的 Race/Arena）调用，教程/主城不带。

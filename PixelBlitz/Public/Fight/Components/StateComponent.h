@@ -63,6 +63,10 @@ public:
 	// 因为掉落地面死亡
 	UPROPERTY(BlueprintReadWrite, Category = "StateComponent")
 	bool DieByFalling = false;
+
+	// 本次扣血的真实伤害值（DecreaseHP 在把 HP floor 到 0 之前记录，经 OnBeAttacked/护甲/防御修正后的最终伤害）。
+	// 属性层只能看到 floor 后的减量，超额伤害信息在此保留；金币替身据此算缺口「伤害 - (当前HP - 1)」，读取后应清零。
+	int PendingLethalDamage = 0;
 	
 	// 受到伤害后的一段时候才会触发无敌帧，支持短时间内的连击，后续考虑拉长并多段连击，攻击命中后会续时
 	float OnHurtInvulnerableDelay = 0.15;  

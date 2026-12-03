@@ -8,6 +8,23 @@
 #include "SaveGame/PXBasicBuildSaveGame.h"
 #include "SaveGame/PXMainSaveGame.h"
 
+namespace
+{
+	// 五个金币天赋统一的「是否生效」判定：本局选中（ChosenTalents），
+	// 与 AbilityComponent::InitTalents() 遍历的数据源逐字一致。
+	// 不读 UnlockedTalents（那是局外解锁，与本局是否携带无关）；不读 FTalent.Timing（表列仅配表语义）。
+	bool IsGoldTalentChosen(const UObject* WorldContext, const FName TagName)
+	{
+		const UPXBasicBuildSaveGame* BasicBuildSave = UPXSaveGameSubSystemFuncLib::GetBasicBuildData(WorldContext);
+		if (!BasicBuildSave)
+		{
+			return false;
+		}
+		const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagName, false);
+		return Tag.IsValid() && BasicBuildSave->ChosenTalents.Contains(Tag);
+	}
+}
+
 int UGoldEconomyFuncLib::GetBankGold(const UObject* WorldContext)
 {
 	const UPXBasicBuildSaveGame* BasicBuildSave = UPXSaveGameSubSystemFuncLib::GetBasicBuildData(WorldContext);
@@ -22,15 +39,52 @@ int UGoldEconomyFuncLib::GetCarryGoldCap(const UObject* WorldContext)
 
 bool UGoldEconomyFuncLib::HasTaxEvadeTalent(const UObject* WorldContext)
 {
-	const UPXBasicBuildSaveGame* BasicBuildSave = UPXSaveGameSubSystemFuncLib::GetBasicBuildData(WorldContext);
-	if (!BasicBuildSave)
+	// 本局选中即生效（ChosenTalents）；ErrorIfNotFound=false 避免 Tag 未注册时刷错误日志
+	return IsGoldTalentChosen(WorldContext, FName("Ability.TaxEvade"));
+}
+
+bool UGoldEconomyFuncLib::HasGoldSubstituteTalent(const UObject* WorldContext)
+{
+	// 本局选中即生效（ChosenTalents）。Talent 表 Timing=死亡时 仅配表语义标注：
+	// 标准 Dying 派发点在 SetDead(true) 之后且不带 HP 变化值，救不回死亡也算不出缺口，
+	// 故实际拦截放在 OnHPChanged 致命伤分支之前。
+	return IsGoldTalentChosen(WorldContext, FName("Ability.GoldSubstitute"));
+}
+
+bool UGoldEconomyFuncLib::TrySpendGold(const UObject* WorldContext, int Amount)
+{
+	UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(WorldContext);
+	if (!MainSave)
 	{
 		return false;
 	}
+	if (Amount <= 0)
+	{
+		return true; // 无需扣款视为成功
+	}
 
-	// ErrorIfNotFound=false：天赋 GA 未实装/Tag 未注册时不刷错误日志，判定为未解锁
-	const FGameplayTag TaxEvadeTag = FGameplayTag::RequestGameplayTag(FName("Ability.TaxEvade"), false);
-	return TaxEvadeTag.IsValid() && BasicBuildSave->UnlockedTalents.Contains(TaxEvadeTag);
+	// 事务性扣款：先实时拾取后随身钱包；不足时整笔回滚，一分不动
+	const int OriginalJust = MainSave->JustPickedGolds;
+	int Remaining = Amount;
+
+	const int FromJust = FMath::Min(MainSave->JustPickedGolds, Remaining);
+	MainSave->JustPickedGolds -= FromJust;
+	Remaining -= FromJust;
+
+	if (Remaining > MainSave->RoundGoldNum)
+	{
+		MainSave->JustPickedGolds = OriginalJust;
+		UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 替身扣款失败: 需要=%d Just=%d Round=%d"),
+			Amount, OriginalJust, MainSave->RoundGoldNum);
+		return false;
+	}
+	MainSave->RoundGoldNum -= Remaining;
+
+	UPXSaveGameSubSystemFuncLib::SaveMainData(WorldContext);
+	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 替身扣款: -%d (Just=%d Round=%d 余额=%d)"),
+		Amount, MainSave->JustPickedGolds, MainSave->RoundGoldNum,
+		MainSave->JustPickedGolds + MainSave->RoundGoldNum);
+	return true;
 }
 
 int UGoldEconomyFuncLib::CarryGoldFromBankAtRunStart(const UObject* WorldContext)

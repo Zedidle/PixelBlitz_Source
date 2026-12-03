@@ -295,6 +295,8 @@ void UStateComponent::DecreaseHP(int Damage, AActor* Maker, const FVector Knockb
 	int preHealth = CachedASC->GetAttributeValue(EPXAttribute::HP);
 	int CurrentHealth = FMath::Max(preHealth - calDamage, 0);
 	int ChangedValue = FMath::Abs(preHealth - CurrentHealth);
+	// 致命伤时在 floor 到 0 之前记录真实伤害（超额部分属性层看不到）；非致命清零。金币替身读后清零。
+	PendingLethalDamage = CurrentHealth <= 0 ? calDamage : 0;
 	if (ChangedValue <= 0) return;
 	
 	UPXSettingsShared* SettingsShared = UPXGameplayStatics::GetSettingsShared(GetWorld());

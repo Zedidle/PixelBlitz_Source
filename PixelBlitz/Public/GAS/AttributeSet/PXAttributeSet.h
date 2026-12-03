@@ -188,7 +188,7 @@ private:
 public:
 	UPROPERTY(BlueprintAssignable, Category = "AttributeSet|Prop")
 	mutable FOnPXAttributeChangeDelegate OnPXAttributeChange;
-	
+
 	// 当前生命值
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_HP)
 	FGameplayAttributeData HP;

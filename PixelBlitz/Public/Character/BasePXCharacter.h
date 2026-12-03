@@ -208,6 +208,9 @@ public:
 	
 	void SetLanding(const bool V, const float time = 0.1f);
 
+	// 金币替身（Ability.GoldSubstitute）：致命伤时消耗金币抵缺口保 1 HP；每条命一次
+	// 重置点在 Revive_Implementation（原地复活/复活点复活均汇到此处）
+	bool bGoldSubstituteUsedThisLife = false;
 
 	void OnHPChanged(int32 OldValue, int32 NewValue);
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable)
