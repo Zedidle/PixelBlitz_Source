@@ -1,0 +1,49 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GoldEconomyFuncLib.generated.h"
+
+/**
+ * 金币经济核心动作（局外存钱罐 + 随身钱包模型，2026-12 定稿）：
+ * - 存钱罐   = BasicBuildSave->RemainGoldNum（局外总积蓄，师傅消费从此扣）
+ * - 随身钱包 = MainSave->RoundGoldNum（带入 + 已并账拾取） + MainSave->JustPickedGolds（局内实时拾取）
+ * - 带入上限 = BasicBuildSave->DefaultCarryGoldCap（默认 50；只约束带入，局内拾取无上限）
+ * - 入罐只发生在局结束：通关（DealUI 关卡队列空）/ 5 命耗尽死亡（OnPlayerDead End=true）
+ *   → SettleRunGoldToBank；死亡且未解锁逃税时钱包 ×50% 入罐，否则 100%
+ * 天赋依赖：逃税 = Ability.TaxEvade（读 BasicBuildSave->UnlockedTalents，天赋 GA 未实装前置判定已可用）
+ */
+UCLASS(Abstract)
+class PIXELBLITZ_API UGoldEconomyFuncLib : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	// 存钱罐余额（局外总积蓄）
+	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static int GetBankGold(const UObject* WorldContext);
+
+	// 开局携带上限（只约束带入，局内拾取不受限）
+	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static int GetCarryGoldCap(const UObject* WorldContext);
+
+	// 是否解锁逃税天赋（Ability.TaxEvade）：死亡结算 100% 带出
+	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static bool HasTaxEvadeTalent(const UObject* WorldContext);
+
+	// 新局开局：从存钱罐带入 min(罐余额, 上限) 到随身钱包（罐同步扣减——局内持有期间暴露于死亡税），
+	// 并清零局内实时拾取；返回带入数额。仅正式局（StartNewGame 的 Race/Arena）调用，教程/主城不带。
+	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static int CarryGoldFromBankAtRunStart(const UObject* WorldContext);
+
+	// 小关结算：局内实时拾取并入随身钱包（不入罐；TotalPickupGolds 生命周期统计照旧在此累计，只数局内拾取）
+	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static void MergePickedGoldToWallet(const UObject* WorldContext);
+
+	// 局结束结算：钱包 ×(100% 或 50%) 入罐，钱包清零，返回入罐数额。
+	// bDeath=true（5 命耗尽退出）且未解锁逃税时税率 50%（带入部分同样吃税，51*0.5=25.5 取 26）；
+	// 通关或已解锁逃税 100%。钱包为 0 时调用无副作用（幂等，可安全重复调用）。
+	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static int SettleRunGoldToBank(const UObject* WorldContext, bool bDeath);
+};

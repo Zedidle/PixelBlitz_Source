@@ -20,6 +20,7 @@
 #include "Subsystems/WeatherSubsystem.h"
 #include "UI/UIManager.h"
 #include "Utilitys/CommonFuncLib.h"
+#include "Utilitys/GoldEconomyFuncLib.h"
 #include "Utilitys/PXGameplayStatics.h"
 
 void APXGameState::BeginPlay()
@@ -127,6 +128,8 @@ void APXGameState::DealUI_Implementation()
 	
 	if (MainSave->RemLevels.IsEmpty())
 	{
+		// 通关（关卡队列打空）：局结束结算，随身钱包 100% 入罐（幂等，钱包为 0 时无副作用）
+		UGoldEconomyFuncLib::SettleRunGoldToBank(World, false);
 		UIManager->OpenUI("LevelFinish");
 	}
 	else
@@ -141,14 +144,9 @@ void APXGameState::DealStatics_Implementation()
 	UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(this);
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(MainSave);
 
-	UPXBasicBuildSaveGame* BasicBuildSave = UPXSaveGameSubSystemFuncLib::GetBasicBuildData(this);
-	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(BasicBuildSave);
-	
-	
-	MainSave->RoundGoldNum += MainSave->JustPickedGolds;
-	BasicBuildSave->RemainGoldNum += MainSave->JustPickedGolds;
-	BasicBuildSave->TotalPickupGolds += MainSave->JustPickedGolds;
-	MainSave->JustPickedGolds = 0;
+	// 金币经济（2026-12 定稿）：小关结算只把局内拾取并入随身钱包，不入罐——
+	// 入罐只发生在局结束（通关 DealUI / 5 命耗尽 OnPlayerDead），见 UGoldEconomyFuncLib::SettleRunGoldToBank
+	UGoldEconomyFuncLib::MergePickedGoldToWallet(this);
 
 	UPXSaveGameSubSystemFuncLib::SaveMainData(this);
 	UPXSaveGameSubSystemFuncLib::SaveBasicBuildData(this);

@@ -18,7 +18,7 @@ class PIXELBLITZ_API UBasePlayerStatusWidget : public UUserWidget
 	UPROPERTY(BlueprintReadOnly, Category = "Player Status", meta = (AllowPrivateAccess = "true"))
 	const UPXAttributeSet* PXAttributeSet;
 
-	// 当局金币拾取数（局内实时值 = MainData 的 RoundGoldNum + JustPickedGolds），供 BP 直接绑定
+	// 随身钱包（局内实时值 = MainData 的 RoundGoldNum[带入+已并账拾取] + JustPickedGolds[本小关实时拾取]），供 BP 直接绑定
 	UPROPERTY(BlueprintReadOnly, Category = "Player Status", meta = (AllowPrivateAccess = "true"))
 	int RoundGoldNum = 0;
 
