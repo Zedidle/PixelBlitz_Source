@@ -950,6 +950,9 @@ void ABasePXCharacter::ReadyToStart_Implementation()
 	{
 		BuffComponent->SetBuffStateWidgetVisibility(ESlateVisibility::HitTestInvisible);
 	}
+	// 金币为剑/风：开局带入金币即时挂攻击/移速阶梯加成（CarryGoldFromBankAtRunStart 时角色可能未生成，此处兜底）
+	UGoldEconomyFuncLib::RefreshGoldSwordBuff(this);
+	UGoldEconomyFuncLib::RefreshGoldWindBuff(this);
 }
 
 int ABasePXCharacter::GetAttackDamage_Implementation()
@@ -1973,6 +1976,9 @@ void ABasePXCharacter::OnPickGold_Implementation()
 	{
 		Execute_OnPickGold(AbilityComponent);
 	}
+	// 金币为剑/风：携带量上升即时刷新攻击/移速阶梯加成（金钱盾散落拾回等所有入账路径都汇到这里）
+	UGoldEconomyFuncLib::RefreshGoldSwordBuff(this);
+	UGoldEconomyFuncLib::RefreshGoldWindBuff(this);
 	if (PlayerStatusWidget)
 	{
 		// 先走不可覆写的刷新函数保证计数一定更新，再发 BP 可覆写的表现事件（BP 覆写吞掉 Parent 也不影响数据）

@@ -167,6 +167,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure)
 	bool BuffExist(FGameplayTag Tag) const;
 
+	// 查询某 Tag 当前登记在某属性上的效果；未登记返回全零效果。
+	// 金币为剑/风这类「按持有量动态刷新」的增益用它做变更检测，避免每次拾币 RemoveBuff→Add 造成图标闪烁
+	FAttributeEffect GetAttributeEffectByTag(const FGameplayTag& Tag, EPXAttribute Attribute) const;
+
 	// 暂停界面 BUFF 列查询：返回当前全部生效 BUFF，剩余时长已格式化为 RemainText（∞ / 秒数）
 	UFUNCTION(BlueprintPure, Category="Buff")
 	TArray<FBuffDisplayInfo> GetActiveBuffInfos() const;

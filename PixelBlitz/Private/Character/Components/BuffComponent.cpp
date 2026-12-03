@@ -157,6 +157,21 @@ bool UBuffComponent::BuffExist(FGameplayTag Tag) const
 	return Tag2AttributeEnums.Contains(Tag);
 }
 
+FAttributeEffect UBuffComponent::GetAttributeEffectByTag(const FGameplayTag& Tag, EPXAttribute Attribute) const
+{
+	if (const FAttributeEffectData* Data = AttributeEffects.Find(Attribute))
+	{
+		if (const FAttributeEffect* Effect = Data->Tag2BuffEffect.Find(Tag))
+		{
+			return *Effect;
+		}
+	}
+	FAttributeEffect Empty;
+	Empty.EffectedPercent = 0.f;
+	Empty.EffectedValue = 0.f;
+	return Empty;
+}
+
 
 void UBuffComponent::SetBuffStateWidgetVisibility(ESlateVisibility InVisibility)
 {
