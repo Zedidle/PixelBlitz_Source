@@ -12,7 +12,7 @@
  * - 带入上限 = BasicBuildSave->DefaultCarryGoldCap（默认 50；只约束带入，局内拾取无上限）
  * - 入罐只发生在局结束：通关（DealUI 关卡队列空）/ 5 命耗尽死亡（OnPlayerDead End=true）
  *   → SettleRunGoldToBank；死亡且未解锁逃税时钱包 ×50% 入罐，否则 100%
- * 天赋依赖：逃税 = Ability.TaxEvade、金币替身 = Ability.GoldSubstitute
+ * 天赋依赖：逃税 = Ability.TaxEvade、金币替身 = Ability.GoldSubstitute、金钱盾 = Ability.GoldShield
  * 生效口径统一 = BasicBuildSave->ChosenTalents（本局选中，与 AbilityComponent::InitTalents 同源），
  * 天赋界面选中后即生效；Tag 未注册/未实装时静默判 false。
  * 注意：Talent 表 Timing 列（如金币替身填「死亡时」）仅作配表语义标注，判定代码不读 FTalent。
@@ -39,6 +39,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
 	static bool HasGoldSubstituteTalent(const UObject* WorldContext);
 
+	// 是否解锁金钱盾天赋（Ability.GoldShield）：受伤时伤害的 10% 由金币代扣，对应金币散落地面可拾回
+	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static bool HasGoldShieldTalent(const UObject* WorldContext);
+
 	// 事务性扣款：从随身钱包（先 JustPickedGolds 后 RoundGoldNum）扣除 Amount。
 	// 余额不足时不扣任何一分（整笔回滚）返回 false，由调用方决定走死亡等兜底。
 	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
@@ -58,4 +62,13 @@ public:
 	// 通关或已解锁逃税 100%。钱包为 0 时调用无副作用（幂等，可安全重复调用）。
 	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
 	static int SettleRunGoldToBank(const UObject* WorldContext, bool bDeath);
+
+	// 金钱盾散落：在 CenterLocation 周围随机散落金币拾取物（B_PickUpItem_Gold，须 reparent 到 C++
+	// APickupGoldCoin：拾取入账 JustPickedGolds += DeterminedGoldNum 归 C++，面额/显示/入账三者一致），
+	// 带弹跳物理（SetVelocityOnSpawn），1 秒后开碰撞防秒拾回。
+	// 生成逻辑（逐枚掷骰+余量截断）：掷骰范围 = 金币类默认 RandomGoldNumRange（BP 可配，默认 1~10），
+	// 每枚面额 = min(掷骰值, 剩余额)，余量归零为止（例：3 金 → 大概率一枚 3，也可能 1+2/2+1/1+1+1），
+	// 散落总额严格等于 TotalGold（=被代扣额，拾回一致），返回实际撒到地上的数额。
+	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static int ScatterGoldPickups(const UObject* WorldContext, int TotalGold, FVector CenterLocation);
 };

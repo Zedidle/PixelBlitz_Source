@@ -1278,6 +1278,28 @@ void ABasePXCharacter::OnHPChanged(int32 OldValue, int32 NewValue)
 		}
 	}
 
+	// 金钱盾（Ability.GoldShield）：非致命伤害时伤害的 10% 由金币代扣，被代扣的金币弹出散落地上可重新拾取
+	// （拾回=零净损，捡不回=真损，形成受伤时的拾取压力）。致命伤走上方金币替身分支（已 return），互斥不叠加；
+	// 「若金币足够」= TrySpendGold 事务性整笔回滚，不足则本击不代扣、伤害照常生效。
+	// 取整 = RoundToInt(伤害×10%) 且保底 1 金（ChangedValue 即真实伤害：非致命路径 DecreaseHP 不会 floor）。
+	if (NewValue > 0 && ChangedValue > 0 && UGoldEconomyFuncLib::HasGoldShieldTalent(this))
+	{
+		const int32 ShieldCost = FMath::Max(1, FMath::RoundToInt32(ChangedValue * 0.1f));
+		if (UGoldEconomyFuncLib::TrySpendGold(this, ShieldCost))
+		{
+			// 撒回总额 = 代扣额（B_PickUpItem_Gold 与敌人掉金同类，拾取入账 JustPickedGolds 链路原样复用）
+			UGoldEconomyFuncLib::ScatterGoldPickups(this, ShieldCost, GetActorLocation());
+			if (PlayerStatusWidget)
+			{
+				PlayerStatusWidget->RefreshGoldNum();
+				PlayerStatusWidget->OnPickGold();
+			}
+			UCommonFuncLib::SpawnFloatingText(
+				FText::FromString(FString::Printf(TEXT("-%d"), ShieldCost)),
+				GetActorLocation(), FLinearColor(1.0f, 0.8f, 0.0f, 1.0f));
+		}
+	}
+
 
 	if (NewValue < OldValue && (Execute_GetOwnCamp(this).HasTag(TAG("Player")) || GetController()->IsLocalController()))
 	{

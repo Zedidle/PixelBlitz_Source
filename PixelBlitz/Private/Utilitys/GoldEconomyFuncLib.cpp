@@ -4,7 +4,10 @@
 #include "Utilitys/GoldEconomyFuncLib.h"
 
 #include "Core/PXSaveGameSubSystemFuncLib.h"
+#include "Engine/GameEngine.h"
+#include "Engine/World.h"
 #include "GameplayTagContainer.h"
+#include "Item/PickupGoldCoin.h"
 #include "SaveGame/PXBasicBuildSaveGame.h"
 #include "SaveGame/PXMainSaveGame.h"
 
@@ -49,6 +52,12 @@ bool UGoldEconomyFuncLib::HasGoldSubstituteTalent(const UObject* WorldContext)
 	// 标准 Dying 派发点在 SetDead(true) 之后且不带 HP 变化值，救不回死亡也算不出缺口，
 	// 故实际拦截放在 OnHPChanged 致命伤分支之前。
 	return IsGoldTalentChosen(WorldContext, FName("Ability.GoldSubstitute"));
+}
+
+bool UGoldEconomyFuncLib::HasGoldShieldTalent(const UObject* WorldContext)
+{
+	// 本局选中即生效（ChosenTalents）；扣款拦截在 OnHPChanged 非致命伤分支（BasePXCharacter）
+	return IsGoldTalentChosen(WorldContext, FName("Ability.GoldShield"));
 }
 
 bool UGoldEconomyFuncLib::TrySpendGold(const UObject* WorldContext, int Amount)
@@ -156,4 +165,72 @@ int UGoldEconomyFuncLib::SettleRunGoldToBank(const UObject* WorldContext, bool b
 	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 局结束结算: 钱包=%d 税率=%s 入罐=%d 罐余额=%d"),
 		Wallet, bTaxed ? TEXT("50%") : TEXT("100%"), Deposit, BasicBuildSave->RemainGoldNum);
 	return Deposit;
+}
+
+int UGoldEconomyFuncLib::ScatterGoldPickups(const UObject* WorldContext, int TotalGold, FVector CenterLocation)
+{
+	if (TotalGold <= 0 || !WorldContext)
+	{
+		return 0;
+	}
+
+	UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
+	// 金币拾取物走敌人掉金同一个 BP 类（B_PickUpItem_Gold，须 reparent 到 C++ APickupGoldCoin：
+	// 拾取入账 JustPickedGolds += DeterminedGoldNum 在 C++；面额唯一输入 = RandomGoldNumRange，
+	// 本函数对每枚设 (N,N) 精确指定，敌人掉金不设值走默认 (1,10) 随机）。
+	// BP 未 reparent 时撒币失败只报错不崩溃——先改 BP 父类再测试金钱盾
+	UClass* CoinClass = LoadObject<UClass>(nullptr, TEXT("/Game/Pixel2D/Blueprints/Items/Pickup/B_PickUpItem_Gold.B_PickUpItem_Gold_C"));
+	if (!World || !CoinClass)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[GoldEconomy] 金钱盾散落金币失败: World=%s CoinClass=%s"),
+			*GetNameSafe(World), *GetNameSafe(CoinClass));
+		return 0;
+	}
+	if (!CoinClass->IsChildOf(APickupGoldCoin::StaticClass()))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[GoldEconomy] %s 未 reparent 到 APickupGoldCoin（拾取入账在 C++），先在编辑器改 BP 父类再测"),
+			*CoinClass->GetName());
+		return 0;
+	}
+
+	// 生成逻辑（2026-12-03 用户定稿，逐枚掷骰+余量截断）：掷骰范围 = 金币类默认 RandomGoldNumRange
+	// （BP 可配，默认 1~10，从 CDO 读），每枚面额 = min(掷骰值, 剩余额)，扣完为止。
+	// 例：3 金 → 3（8/10 概率一枚搞定）或 1+2 / 2+1 / 1+1+1；总额由构造严格守恒（余量归零才停）
+	const APickupGoldCoin* CoinCDO = Cast<APickupGoldCoin>(CoinClass->GetDefaultObject());
+	const FVector2D RollRange = CoinCDO ? CoinCDO->RandomGoldNumRange : FVector2D(1.0, 10.0);
+	const int RollMin = FMath::Max(1, static_cast<int32>(FMath::Min(RollRange.X, RollRange.Y)));
+	const int RollMax = FMath::Max(RollMin, static_cast<int32>(FMath::Max(RollRange.X, RollRange.Y)));
+
+	int Remaining = TotalGold;
+	int SpawnedGold = 0;
+	int NumCoins = 0;
+	while (Remaining > 0)
+	{
+		const int CoinValue = FMath::Min(FMath::RandRange(RollMin, RollMax), Remaining);
+		// 玩家脚下随机圆环散开；物品自带上抛弹跳物理（SetVelocityOnSpawn）与落地贴地（Tick 模拟）
+		const float Angle = FMath::FRandRange(0.f, UE_DOUBLE_PI);
+		const float Radius = FMath::FRandRange(20.f, 60.f);
+		const FVector SpawnLoc = CenterLocation + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 30.f);
+		const FTransform SpawnTransform(SpawnLoc);
+
+		// Deferred：BeginPlay 前把面额指定为固定值（RandomGoldNumRange=(N,N)，X==Y 即固定），
+		// FinishSpawning 触发 BeginPlay → 确定生成函数按范围生成精确 N，金币 BP 经事件回调按数额选翻书帧
+		APickupGoldCoin* Coin = World->SpawnActorDeferred<APickupGoldCoin>(
+			CoinClass, SpawnTransform, nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+		if (!Coin)
+		{
+			continue;
+		}
+		Coin->RandomGoldNumRange = FVector2D(CoinValue, CoinValue);
+
+		Coin->FinishSpawning(SpawnTransform);
+		Coin->SetVelocityOnSpawn();
+		Remaining -= CoinValue;
+		SpawnedGold += CoinValue;
+		++NumCoins;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 金钱盾散落: 总额=%d 实撒=%d 枚数=%d"), TotalGold, SpawnedGold, NumCoins);
+	return SpawnedGold;
 }
