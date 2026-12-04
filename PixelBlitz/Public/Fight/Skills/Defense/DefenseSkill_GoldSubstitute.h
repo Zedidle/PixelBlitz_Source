@@ -25,4 +25,14 @@ public:
 	 * 返回值沿用基类语义：本次是否实际生效（消耗了金币）。
 	 */
 	virtual bool OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop) override;
+
+	// 触发成功时给角色的向上弹射速度（cm/s，velocity-change AddImpulse，水平速度不受影响）。
+	// 调参入口在 BP 包装 B_DefenseSkill_GoldSubstitute（未覆写则用此默认值）。
+	UPROPERTY(EditDefaultsOnly, Category = "GoldSubstitute")
+	float SubstituteLaunchZSpeed = 500.0f;
+
+private:
+	// 弹射延后一帧：盾链返回后 StateComponent::KnockBack 才执行 StopMovementImmediately+击退冲量，
+	// 盾链内立即加冲量会被抹掉。SetTimerForNextTick=下一帧结算时施加。
+	void ApplyLaunchImpulse();
 };

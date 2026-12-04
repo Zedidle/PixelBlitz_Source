@@ -12,6 +12,8 @@
 #include "Utilitys/CommonFuncLib.h"
 #include "Utilitys/GoldEconomyFuncLib.h"
 #include "Utilitys/PXGameplayStatics.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "TimerManager.h"
 
 bool ADefenseSkill_GoldSubstitute::OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop)
 {
@@ -44,6 +46,12 @@ bool ADefenseSkill_GoldSubstitute::OnBeAttacked(AActor* Maker, int InDamage, int
 	OutDamage = InDamage - Shortfall;
 	Stop = true;
 	Character->bGoldSubstituteUsedThisLife = true;
+
+	// 向上弹射（保 1 HP 的喘息窗口）：延后一帧施加，躲开 KnockBack 的 StopMovementImmediately。
+	// 必须用 SetTimerForNextTick：SetTimer(.., 0.0f, ..) 会被 FTimerManager 直接丢弃
+	// （InternalSetTimer 只注册 InRate > 0 的 timer，0 秒 Invalidate），回调永不执行。
+	GetWorldTimerManager().SetTimerForNextTick(this, &ADefenseSkill_GoldSubstitute::ApplyLaunchImpulse);
+
 	// 【临时诊断】替身触发参数（配合 StateComponent 的 [GoldSubDiag] 定位「扣款成功但仍死亡」）；定位后删除。
 	UE_LOG(LogTemp, Log, TEXT("[GoldSubDiag] 替身触发: InDamage=%d 当前HP=%d 缺口=%d OutDamage=%d"),
 		InDamage, CurrentHP, Shortfall, OutDamage);
@@ -79,4 +87,14 @@ bool ADefenseSkill_GoldSubstitute::OnBeAttacked(AActor* Maker, int InDamage, int
 	OnDefenseEffect(nullptr);
 
 	return true;
+}
+
+void ADefenseSkill_GoldSubstitute::ApplyLaunchImpulse()
+{
+	ABasePXCharacter* Character = Cast<ABasePXCharacter>(GetOwner());
+	UCharacterMovementComponent* MovementComponent = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!MovementComponent) return;
+
+	// velocity-change 冲量只加 Z：水平保留击退结果，垂直补一记向上弹射
+	MovementComponent->AddImpulse(FVector(0.f, 0.f, SubstituteLaunchZSpeed), true);
 }
