@@ -945,21 +945,22 @@ void ABasePXCharacter::ReadyToStart_Implementation()
 	if (AbilityComponent)
 	{
 		AbilityComponent->LoadAbilities();
+		// 需要开局兜底的天赋 GA（如金币为剑/风的带入金币阶梯检查）在此统一派发：
+		// 触发点归组件、知识归 GA，本类不感知任何具体天赋
+		AbilityComponent->DispatchCharacterReadyToStart();
 	}
 	if (BuffComponent)
 	{
 		BuffComponent->SetBuffStateWidgetVisibility(ESlateVisibility::HitTestInvisible);
 	}
-	// 金币为剑/风：开局带入金币即时挂攻击/移速阶梯加成（CarryGoldFromBankAtRunStart 时角色可能未生成，此处兜底）
-	UGoldEconomyFuncLib::RefreshGoldSwordBuff(this);
-	UGoldEconomyFuncLib::RefreshGoldWindBuff(this);
 }
 
 int ABasePXCharacter::GetAttackDamage_Implementation()
 {
 	int AttackDamagePlus = AbilityComponent ? AbilityComponent->GetAttackDamagePlusRealtime() : 0;
 
-	const int BaseDamage = AttackDamagePlus + (CachedASC ? static_cast<int>(CachedASC->GetAttributeValue(EPXAttribute::CurAttackValue)) : 1);
+	// 百分比加成（金币为剑等）落在小数上时四舍五入而非截断：基础攻 15 ×1.05=15.75 应记 16 而非 15
+	const int BaseDamage = AttackDamagePlus + (CachedASC ? FMath::RoundToInt(CachedASC->GetAttributeValue(EPXAttribute::CurAttackValue)) : 1);
 
 	// 近战蓄力乘区：入场 1.3 倍 → 满蓄 1.5 倍（释放瞬间锁存，攻击结束/被打断后回归 1）
 	const float ChargeDamageMultiplier = GetAttackChargeDamageMultiplier();
@@ -1902,11 +1903,10 @@ void ABasePXCharacter::OnPickGold_Implementation()
 {
 	if (AbilityComponent)
 	{
+		// 金币为剑/风的携带量阶梯刷新走 GA 体系（Timing=PickGold，AbilityComponent::OnPickGold_Implementation
+		// 内部会 ActivateAbilityByTiming(PickGold) 派发到 UGA_GoldSword/UGA_GoldWind）
 		Execute_OnPickGold(AbilityComponent);
 	}
-	// 金币为剑/风：携带量上升即时刷新攻击/移速阶梯加成（金钱盾散落拾回等所有入账路径都汇到这里）
-	UGoldEconomyFuncLib::RefreshGoldSwordBuff(this);
-	UGoldEconomyFuncLib::RefreshGoldWindBuff(this);
 	if (PlayerStatusWidget)
 	{
 		// 先走不可覆写的刷新函数保证计数一定更新，再发 BP 可覆写的表现事件（BP 覆写吞掉 Parent 也不影响数据）

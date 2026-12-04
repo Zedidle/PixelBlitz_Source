@@ -7,6 +7,8 @@
 #include "PXCustomStruct.h"
 #include "PXGameplayAbility.generated.h"
 
+class ABasePXCharacter;
+
 /**
  * 
  */
@@ -14,7 +16,10 @@ UCLASS()
 class PIXELBLITZ_API UPXGameplayAbility : public UGameplayAbility
 {
 	GENERATED_BODY()
-	
+
+	// 组件派发钩子的唯一授权调用方：UAbilityComponent::DispatchCharacterReadyToStart /
+	// DispatchCarriedGoldChanged 需要在类外调用 protected 虚钩子（OnCharacterReadyToStart / OnCarriedGoldChanged）
+	friend class UAbilityComponent;
 public:
 	// 冷却时长（可随等级缩放）
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Cooldown")
@@ -59,4 +64,16 @@ protected:
 	virtual bool ActivatePreCheck();
 	UFUNCTION(BlueprintNativeEvent, Category = "PXGameplayAbility | GAS", DisplayName="ActivatePreCheck")
 	bool BP_ActivatePreCheck();
+
+protected:
+	/** 角色就绪（ReadyToStart）兜底钩子：UAbilityComponent::DispatchCharacterReadyToStart 会对每个已授予 GA 调用。
+	 *  默认空实现；需要「开局初始化」的天赋 GA 自行重写（如金币为剑/风按带入金币挂阶梯加成）。
+	 *  与 ActivateAbility 的区别：本钩子不走激活流程，仅供开局等非事件触发场景的一次性初始化，
+	 *  不需要的天赋（如赏金猎人）不重写即无副作用。 */
+	virtual void OnCharacterReadyToStart(ABasePXCharacter* Character) {}
+
+	/** 随身金币变化（扣款/撒币成功）兜底钩子：UAbilityComponent::DispatchCarriedGoldChanged 会对每个已授予 GA 调用。
+	 *  默认空实现；需要按携带金币即时重算的天赋 GA 自行重写（如金币为剑/风的阶梯跌档）。
+	 *  与 PickGold Timing 的区别：本钩子不走激活流程，不会误触发赏金猎人等其它 PickGold 天赋。 */
+	virtual void OnCarriedGoldChanged(ABasePXCharacter* Character) {}
 };

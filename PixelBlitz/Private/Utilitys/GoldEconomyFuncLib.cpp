@@ -4,13 +4,12 @@
 #include "Utilitys/GoldEconomyFuncLib.h"
 
 #include "Character/BasePXCharacter.h"
-#include "Character/Components/BuffComponent.h"
+#include "Character/Components/AbilityComponent.h"
 #include "Core/PXSaveGameSubSystemFuncLib.h"
 #include "Engine/GameEngine.h"
 #include "Engine/World.h"
 #include "GameplayTagContainer.h"
 #include "Item/PickupGoldCoin.h"
-#include "Kismet/GameplayStatics.h"
 #include "SaveGame/PXBasicBuildSaveGame.h"
 #include "SaveGame/PXMainSaveGame.h"
 
@@ -28,58 +27,6 @@ namespace
 		}
 		const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagName, false);
 		return Tag.IsValid() && BasicBuildSave->ChosenTalents.Contains(Tag);
-	}
-
-	// 携带量阶梯 Buff 统一刷新（金币为剑=CurAttackValue，金币为风=CurSpeed）：
-	// 目标加成 = min(携带量/GoldPerStep, MaxSteps) 档 × PercentPerStep
-	// （测试期 10 币一档 +10%、30 币封顶 30%；正式版改 GoldCarryTuning 两常量即可，剑/风共用）。
-	// Percent 语义走 BuffComponent::UpdateAttribute 重算（Cur = Basic×(1+Pct)+Val），与 Warmup/踏击同一条管线。
-	// 百分比未变化时直接返回，防止每次拾币 RemoveBuff→Add 导致 Buff 图标闪烁。
-	void RefreshGoldCarryBuff(const UObject* WorldContext, const FName TagName, const EPXAttribute Attribute)
-	{
-		UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
-		ABasePXCharacter* PXCharacter = World ? Cast<ABasePXCharacter>(UGameplayStatics::GetPlayerCharacter(World, 0)) : nullptr;
-		if (!PXCharacter || !PXCharacter->BuffComponent)
-		{
-			return; // 开局带入时角色可能尚未生成，等 ReadyToStart 兜底
-		}
-
-		const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TagName, false);
-		if (!Tag.IsValid())
-		{
-			return;
-		}
-
-		UBuffComponent* BuffComponent = PXCharacter->BuffComponent;
-
-		// 天赋未选中 → 清残留（选中状态中途改存档等边缘情况）
-		if (!IsGoldTalentChosen(WorldContext, TagName))
-		{
-			if (BuffComponent->BuffExist(Tag))
-			{
-				BuffComponent->RemoveBuff(Tag);
-			}
-			return;
-		}
-
-		const UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(WorldContext);
-		const int Carried = MainSave ? MainSave->RoundGoldNum + MainSave->JustPickedGolds : 0;
-		const int Steps = FMath::Min(GoldCarryTuning::MaxSteps, Carried / GoldCarryTuning::GoldPerStep);
-		const float TargetPercent = Steps * GoldCarryTuning::PercentPerStep;
-
-		const float CurrentPercent = BuffComponent->GetAttributeEffectByTag(Tag, Attribute).EffectedPercent;
-		if (FMath::IsNearlyEqual(CurrentPercent, TargetPercent, KINDA_SMALL_NUMBER))
-		{
-			return;
-		}
-
-		// 全量重挂：RemoveBuff 同步清图标 + 属性注册表，再按新百分比施加（Value=0 纯百分比加成）
-		BuffComponent->RemoveBuff(Tag);
-		if (Steps > 0)
-		{
-			BuffComponent->AddAttributeEffect(Tag, Attribute, false, TargetPercent, 0.f);
-			BuffComponent->AddBuffByTag(Tag); // BuffOnWidget 表无该 Tag 行时静默无图标，不报错
-		}
 	}
 }
 
@@ -103,15 +50,14 @@ bool UGoldEconomyFuncLib::HasTaxEvadeTalent(const UObject* WorldContext)
 
 bool UGoldEconomyFuncLib::HasGoldSubstituteTalent(const UObject* WorldContext)
 {
-	// 本局选中即生效（ChosenTalents）。Talent 表 Timing=死亡时 仅配表语义标注：
-	// 标准 Dying 派发点在 SetDead(true) 之后且不带 HP 变化值，救不回死亡也算不出缺口，
-	// 故实际拦截放在 OnHPChanged 致命伤分支之前。
+	// 本局选中即生效（ChosenTalents）。Talent 表 Timing=BeAttacked 仅配表语义标注：
+	// 实际拦截在盾链防御技能 ADefenseSkill_GoldSubstitute::OnBeAttacked（致命伤代扣保 1 HP）。
 	return IsGoldTalentChosen(WorldContext, FName("Ability.GoldSubstitute"));
 }
 
 bool UGoldEconomyFuncLib::HasGoldShieldTalent(const UObject* WorldContext)
 {
-	// 本局选中即生效（ChosenTalents）；扣款拦截在 OnHPChanged 非致命伤分支（BasePXCharacter）
+	// 本局选中即生效（ChosenTalents）；扣款拦截在盾链防御技能 ADefenseSkill_GoldShield::OnBeAttacked（非致命伤代扣 10%）
 	return IsGoldTalentChosen(WorldContext, FName("Ability.GoldShield"));
 }
 
@@ -119,16 +65,6 @@ int UGoldEconomyFuncLib::GetCarriedGold(const UObject* WorldContext)
 {
 	const UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(WorldContext);
 	return MainSave ? MainSave->RoundGoldNum + MainSave->JustPickedGolds : 0;
-}
-
-void UGoldEconomyFuncLib::RefreshGoldSwordBuff(const UObject* WorldContext)
-{
-	RefreshGoldCarryBuff(WorldContext, FName("Ability.GoldSword"), EPXAttribute::CurAttackValue);
-}
-
-void UGoldEconomyFuncLib::RefreshGoldWindBuff(const UObject* WorldContext)
-{
-	RefreshGoldCarryBuff(WorldContext, FName("Ability.GoldWind"), EPXAttribute::CurSpeed);
 }
 
 bool UGoldEconomyFuncLib::TrySpendGold(const UObject* WorldContext, int Amount)
@@ -165,9 +101,21 @@ bool UGoldEconomyFuncLib::TrySpendGold(const UObject* WorldContext, int Amount)
 		Amount, MainSave->JustPickedGolds, MainSave->RoundGoldNum,
 		MainSave->JustPickedGolds + MainSave->RoundGoldNum);
 
-	// 携带量下降 → 金币为剑/风阶梯加成可能跌档
-	RefreshGoldCarryBuff(WorldContext, FName("Ability.GoldSword"), EPXAttribute::CurAttackValue);
-	RefreshGoldCarryBuff(WorldContext, FName("Ability.GoldWind"), EPXAttribute::CurSpeed);
+	// 扣款成功 → 随身金币变化，立即重算金币为剑/风阶梯（用户定稿 2026-12-04：扣款/撒币即时跌档，
+	// 不等下次拾币）。触发点归组件、知识归 GA：这里只派发，不感知任何具体天赋。
+	// 撒币（金钱盾 ScatterGoldPickups）先走本函数扣款，跌档刷新同点收口。
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
+	// WorldContext 是 const UObject*，Cast 得到 const 指针；派发只调用组件的非 const 方法，
+	// 不改角色自身状态，const_cast 安全（TrySpendGold 本就只被角色侧防御技能调用）
+	ABasePXCharacter* Character = Cast<ABasePXCharacter>(const_cast<UObject*>(WorldContext));
+	if (!Character && World && World->GetFirstPlayerController())
+	{
+		Character = Cast<ABasePXCharacter>(World->GetFirstPlayerController()->GetPawn());
+	}
+	if (Character && Character->AbilityComponent)
+	{
+		Character->AbilityComponent->DispatchCarriedGoldChanged();
+	}
 	return true;
 }
 
@@ -192,9 +140,8 @@ int UGoldEconomyFuncLib::CarryGoldFromBankAtRunStart(const UObject* WorldContext
 	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 开局带入: 罐余额=%d 上限=%d 带入=%d"),
 		BasicBuildSave->RemainGoldNum + Carried, BasicBuildSave->DefaultCarryGoldCap, Carried);
 
-	// 带入金币即时参与阶梯加成（角色未生成时内部 no-op，ReadyToStart 兜底）
-	RefreshGoldCarryBuff(WorldContext, FName("Ability.GoldSword"), EPXAttribute::CurAttackValue);
-	RefreshGoldCarryBuff(WorldContext, FName("Ability.GoldWind"), EPXAttribute::CurSpeed);
+	// 带入金币的剑/风阶梯加成由 ABasePXCharacter::ReadyToStart 调 GoldCarryStair::RefreshStairBuff 兜底
+	// （此处角色可能尚未生成；GA 触发时机=拾取金币，开局无人拾币）
 	return Carried;
 }
 

@@ -13,20 +13,12 @@
  * - 入罐只发生在局结束：通关（DealUI 关卡队列空）/ 5 命耗尽死亡（OnPlayerDead End=true）
  *   → SettleRunGoldToBank；死亡且未解锁逃税时钱包 ×50% 入罐，否则 100%
  * 天赋依赖：逃税 = Ability.TaxEvade、金币替身 = Ability.GoldSubstitute、金钱盾 = Ability.GoldShield、
- * 金币为剑 = Ability.GoldSword（携带量阶梯攻击加成，RefreshGoldSwordBuff 动态刷新）、
- * 金币为风 = Ability.GoldWind（携带量阶梯移速加成，RefreshGoldWindBuff 动态刷新）
+ * 金币为剑/风 = Ability.GoldSword/GoldWind（携带量阶梯加成，走 GA 体系：
+ * UGA_GoldSword/UGA_GoldWind，Timing=PickGold 拾取金币时触发 + 开局带入兜底，数值放 Talent 行 ExtendData）
  * 生效口径统一 = BasicBuildSave->ChosenTalents（本局选中，与 AbilityComponent::InitTalents 同源），
  * 天赋界面选中后即生效；Tag 未注册/未实装时静默判 false。
  * 注意：Talent 表 Timing 列（如金币替身填「死亡时」）仅作配表语义标注，判定代码不读 FTalent。
  */
-// 金币为剑/风共用阶梯参数（2026-12-03 测试期：10 金币一档 +10%，30 币即封顶 30%；
-// 正式版回 1%/档只改 PercentPerStep=0.01 与 MaxSteps=30，剑/风共用同参数）
-namespace GoldCarryTuning
-{
-	constexpr int GoldPerStep = 10;         // 每档金币数
-	constexpr float PercentPerStep = 0.10f; // 每档加成（测试期 10%，正式版改 0.01）
-	constexpr int MaxSteps = 3;             // 封顶档数（测试期 3 档=30%；正式版改 30）
-}
 
 UCLASS(Abstract)
 class PIXELBLITZ_API UGoldEconomyFuncLib : public UObject
@@ -77,17 +69,6 @@ public:
 	// 随身携带量 = MainSave->RoundGoldNum + JustPickedGolds（与 HUD RefreshGoldNum 同口径）
 	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
 	static int GetCarriedGold(const UObject* WorldContext);
-
-	// 金币为剑（Ability.GoldSword）：每携带 GoldPerStep 金币攻击力 +PercentPerStep（见 GoldCarryTuning，
-	// 测试期 10 币+10%、30 币封顶 30%；正式版 1%/档）。在金币变动点调用（拾取/扣款/开局带入/角色就绪）；
-	// 未选中天赋或携带量不足一档时清掉残留 Buff。
-	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
-	static void RefreshGoldSwordBuff(const UObject* WorldContext);
-
-	// 金币为风（Ability.GoldWind）：每携带 GoldPerStep 金币移速 +PercentPerStep（与金币为剑共用参数，
-	// 测试期 10 币+10%、30 币封顶 30%）。挂点与刷新逻辑同金币为剑，作用属性 = CurSpeed。
-	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
-	static void RefreshGoldWindBuff(const UObject* WorldContext);
 
 	// 金钱盾散落：在 CenterLocation 周围随机散落金币拾取物（B_PickUpItem_Gold，须 reparent 到 C++
 	// APickupGoldCoin：拾取入账 JustPickedGolds += DeterminedGoldNum 归 C++，面额/显示/入账三者一致），
