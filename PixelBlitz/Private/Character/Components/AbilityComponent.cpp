@@ -943,6 +943,7 @@ void UAbilityComponent::OnBeAttacked_Implementation(AActor* Maker, int InDamage,
 	// 所有涉及到 RemDamage 的都需要判断 bForce
 	if (!bForce)
 	{
+		// 不确定是否把受击触发的技能都归类的盾类
 		// 移形换影
 		if (CachedASC->TryActivateAbilityByTagName("Ability.Mobiliarbus"))
 		{

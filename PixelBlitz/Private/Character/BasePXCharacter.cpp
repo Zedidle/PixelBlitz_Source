@@ -1231,58 +1231,11 @@ void ABasePXCharacter::OnHPChanged(int32 OldValue, int32 NewValue)
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(CustomSettings)
 	UPXForceFeedbackEffectDataAsset* ForceFeedbackEffectDataAsset = CustomSettings->ForceFeedbackEffectDataAsset.LoadSynchronous();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(ForceFeedbackEffectDataAsset)
-
-	// 金币替身（Ability.GoldSubstitute）：致命伤时消耗金币抵缺口保 1 HP。
-	// 判定 = ChosenTalents 含天赋 Tag + 该命未消耗（bGoldSubstituteUsedThisLife）；游戏内天赋界面选中即生效。
-	// Talent 表 Timing 列填「死亡时」仅作配表语义标注，本逻辑不读 FTalent、也不挂 EAbilityTiming::Dying：
-	// 标准 Dying 派发点在下方 SetDead(true) 之后（AbilityComponent::OnDying），死亡已提交且拿不到 HP 变化值，
-	// 救不回也算不出缺口。拦截必须早于下方 PlayerDie 力反馈与 SetDead(true)。
-	// 缺口 = 伤害 - (OldValue - 1)（设计公式「伤害 - (当前HP - 1)」）。真实伤害由 DecreaseHP 在把 HP
-	// floor 到 0 之前记录进 StateComponent->PendingLethalDamage（属性层只看得到 floor 后的减量，超额伤害丢失）。
-	// 跌落死亡不抵扣（与复活排除共用 DieByFalling 标志）；不足即死亡、机会作废、金币不动（TrySpendGold 事务性）。
-	if (NewValue <= 0 && !StateComponent->DieByFalling
-		&& !bGoldSubstituteUsedThisLife
-		&& UGoldEconomyFuncLib::HasGoldSubstituteTalent(this))
-	{
-		// 伤害取 DecreaseHP 记录的真实值；兜底用 OldValue - NewValue（= OldValue，因 NewValue 已 floor 0）
-		int32 Damage = OldValue - NewValue;
-		if (StateComponent->PendingLethalDamage > 0)
-		{
-			Damage = StateComponent->PendingLethalDamage;
-			StateComponent->PendingLethalDamage = 0;
-		}
-		const int32 Shortfall = FMath::Max(1, Damage - (OldValue - 1));
-
-		if (UGoldEconomyFuncLib::TrySpendGold(this, Shortfall))
-		{
-			bGoldSubstituteUsedThisLife = true;
-			// SetHP(1) 递归进入本函数：此时 bDead 仍为 false，NewValue=1 走恢复分支并自然置 HasOneHealthPoint
-			StateComponent->SetHP(1);
-			// 消耗掉本命的替身 Buff 图标；复活时（Revive_Implementation）若本局仍选中则恢复
-			if (BuffComponent)
-			{
-				BuffComponent->RemoveBuff(FName("Ability.GoldSubstitute"));
-			}
-			// 刷新 HUD 随身钱包显示（TrySpendGold 只改 MainData，不触发捡金币的刷新链路）。
-			// 与金币拾取流程逐字一致：RefreshGoldNum 保数据必更新，OnPickGold 触发 BP 覆写刷新显示文本
-			if (PlayerStatusWidget)
-			{
-				PlayerStatusWidget->RefreshGoldNum();
-				PlayerStatusWidget->OnPickGold();
-			}
-			UCommonFuncLib::SpawnFloatingText(
-				FText::FromString(FString::Printf(TEXT("-%d"), Shortfall)),
-				GetActorLocation(), FLinearColor(1.0f, 0.8f, 0.0f, 1.0f));
-			if (Execute_GetOwnCamp(this).HasTag(TAG("Player")) || GetController()->IsLocalController())
-			{
-				UPXGameplayStatics::SpawnForceFeedbackAttached(this, ForceFeedbackEffectDataAsset->HugeDamage.LoadSynchronous(), Owner->GetRootComponent());
-			}
-			return;
-		}
-	}
+	
 
 	// 金钱盾（Ability.GoldShield）：非致命伤害时伤害的 10% 由金币代扣，被代扣的金币弹出散落地上可重新拾取
-	// （拾回=零净损，捡不回=真损，形成受伤时的拾取压力）。致命伤走上方金币替身分支（已 return），互斥不叠加；
+	// （拾回=零净损，捡不回=真损，形成受伤时的拾取压力）。金币替身在盾链层拦截，本块看不到「致命伤已被替身救回」：
+	// 替身成功时 HP 落地 1（NewValue=1>0），本块仍会按 ChangedValue 代扣 10%——已知重叠行为，是否豁免待裁决。
 	// 「若金币足够」= TrySpendGold 事务性整笔回滚，不足则本击不代扣、伤害照常生效。
 	// 取整 = RoundToInt(伤害×10%) 且保底 1 金（ChangedValue 即真实伤害：非致命路径 DecreaseHP 不会 floor）。
 	if (NewValue > 0 && ChangedValue > 0 && UGoldEconomyFuncLib::HasGoldShieldTalent(this))
@@ -1982,6 +1935,18 @@ void ABasePXCharacter::OnPickGold_Implementation()
 	if (PlayerStatusWidget)
 	{
 		// 先走不可覆写的刷新函数保证计数一定更新，再发 BP 可覆写的表现事件（BP 覆写吞掉 Parent 也不影响数据）
+		PlayerStatusWidget->RefreshGoldNum();
+		PlayerStatusWidget->OnPickGold();
+	}
+}
+
+// HUD 随身钱包刷新公开入口：PlayerStatusWidget 是 private（类首默认私有段，AllowPrivateAccess 只放行 BP），
+// 类外（金币替身防御技能）不能直调 Widget，统一走此方法。表现层与 OnPickGold_Implementation 的 Widget 段
+// 逐字一致，但不调 Execute_OnPickGold / 剑风刷新——花费语义不派发 PickGold Timing，且 TrySpendGold 尾部已刷剑/风。
+void ABasePXCharacter::RefreshWalletHUD()
+{
+	if (PlayerStatusWidget)
+	{
 		PlayerStatusWidget->RefreshGoldNum();
 		PlayerStatusWidget->OnPickGold();
 	}
