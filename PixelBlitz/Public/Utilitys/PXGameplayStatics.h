@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Core/PXGameInstance.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "PXCustomStruct.h"
 #include "PXGameplayStatics.generated.h"
 
 
@@ -73,6 +74,14 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="PXGameplayStatics | Talent", meta=(WorldContext="WorldContextObject"))
 	static void UnChoiceTalent(const UObject* WorldContextObject, FGameplayTag Tag);
+
+	// 技能品阶颜色（白银/黄金/传说），配置在 PXGameDataAsset 的 AbilityQualityColors（Ability 分类）
+	UFUNCTION(BlueprintPure, Category="PXGameplayStatics | Talent")
+	static FLinearColor GetAbilityQualityColor(EAbilityQuality Quality);
+
+	// 从技能 Tag 尾部 .Levelx 取等级（如 Ability.Blackthorn.Level2 → 2）；无 .Level 段或无效 Tag 默认返回 1
+	UFUNCTION(BlueprintPure, Category="PXGameplayStatics | Talent")
+	static int32 GetAbilityLevel(const FGameplayTag& AbilityTag);
 #pragma endregion
 
 

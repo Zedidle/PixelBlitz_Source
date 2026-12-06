@@ -17,6 +17,8 @@
 #include "Player/PXLocalPlayer.h"
 #include "Player/PXPlayerState.h"
 #include "Settings/PXSettingsShared.h"
+#include "Settings/Config/PXCustomSettings.h"
+#include "Settings/Config/PXGameDataAsset.h"
 #include "Utilitys/DebugFuncLab.h"
 
 class APXPlayerController;
@@ -130,8 +132,34 @@ void UPXGameplayStatics::UnChoiceTalent(const UObject* WorldContextObject, FGame
 {
 	if (UPXBasicBuildSaveGame* SG = UPXSaveGameSubSystemFuncLib::GetBasicBuildData(WorldContextObject))
 	{
-		SG->ChosenTalents.Remove(Tag);		
+		SG->ChosenTalents.Remove(Tag);
 	}
+}
+
+FLinearColor UPXGameplayStatics::GetAbilityQualityColor(EAbilityQuality Quality)
+{
+	// 纯取配置，不需要 WorldContext；配置链与 PXGameMode 一致：Settings → GameDataAsset.LoadSynchronous
+	if (const UPXGameDataAsset* GameData = GetDefault<UPXCustomSettings>()->GameDataAsset.LoadSynchronous())
+	{
+		if (const FLinearColor* Found = GameData->AbilityQualityColors.Find(Quality))
+		{
+			return *Found;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[PXGameplayStatics] AbilityQualityColors 缺少品阶 %d 的配置项，返回白色兜底"), (int32)Quality);
+	}
+	return FLinearColor::White;
+}
+
+int32 UPXGameplayStatics::GetAbilityLevel(const FGameplayTag& AbilityTag)
+{
+	// 与 AbilityComponent 里设置 Skill->SetLevel 的解析口径一致：按 ".Level" 拆分，尾部数字即等级
+	FString Parent;
+	FString Level;
+	if (!AbilityTag.ToString().Split(TEXT(".Level"), &Parent, &Level))
+	{
+		return 1;
+	}
+	return FCString::Atoi(*Level);
 }
 
 void UPXGameplayStatics::SpawnForceFeedbackAttached(const UObject* WorldContextObject, UForceFeedbackEffect* ForceFeedbackEffect, USceneComponent* AttachToComponent)
@@ -237,17 +265,22 @@ TArray<AActor*> UPXGameplayStatics::GetActorsInRing(const UObject* WorldContextO
 		const FVector Top = Center + FVector(0.f, 0.f, HalfHeight);
 		const FVector Bottom = Center - FVector(0.f, 0.f, HalfHeight);
 		const float Inner = (InnerRadius >= OuterRadius) ? 0.f : InnerRadius;
-		DrawDebugCircle(World, Center, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
-		DrawDebugCircle(World, Top, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
-		DrawDebugCircle(World, Bottom, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 2.f);
+		DrawDebugCircle(World, Center, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
+		DrawDebugCircle(World, Top, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
+		DrawDebugCircle(World, Bottom, OuterRadius, 32, FColor::Red, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
 		if (Inner > 0.f)
 		{
-			DrawDebugCircle(World, Center, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
-			DrawDebugCircle(World, Top, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
-			DrawDebugCircle(World, Bottom, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 2.f);
+			DrawDebugCircle(World, Center, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
+			DrawDebugCircle(World, Top, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
+			DrawDebugCircle(World, Bottom, Inner, 32, FColor::Yellow, false, DebugDrawDuration, 0, 2.f, FVector(0, 1, 0), FVector(1, 0, 0), false);
 		}
-		DrawDebugLine(World, Bottom + FVector(OuterRadius, 0, 0), Top + FVector(OuterRadius, 0, 0), FColor::Green, false, DebugDrawDuration, 0, 2.f);
-		DrawDebugLine(World, Bottom - FVector(OuterRadius, 0, 0), Top - FVector(OuterRadius, 0, 0), FColor::Green, false, DebugDrawDuration, 0, 2.f);
+		// 柱壁竖线：每 90° 一根（0/90/180/270）
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const float AngleRad = FMath::DegreesToRadians(90.f * i);
+			const FVector DirXY(FMath::Cos(AngleRad), FMath::Sin(AngleRad), 0.f);
+			DrawDebugLine(World, Bottom + DirXY * OuterRadius, Top + DirXY * OuterRadius, FColor::Green, false, DebugDrawDuration, 0, 2.f);
+		}
 	}
 
 	return OutActors;

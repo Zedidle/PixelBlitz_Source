@@ -132,9 +132,9 @@ public:
 
 	mutable TMap<FGameplayTag, FBuffOnWidget> Tag2BuffOnWidgetData;
 	void LoadBuffOnWidgetData();
-	const FBuffOnWidget* GetBuffOnWidgetDataByTag(const FGameplayTag& Tag) ;
-	UFUNCTION(BlueprintPure, Category="BuffOnWidget")
-	FLinearColor GetBuffOnWidgetColorByTag(const FGameplayTag& Tag) const;
+	// 值语义，找不到返回默认结构（C++ 判 Tag 有效性；蓝图同样可用）
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="BuffOnWidget")
+	const FBuffOnWidget GetBuffOnWidgetDataByTag(const FGameplayTag& Tag);
 	
 	
 	mutable TMap<FGameplayTag, FNPCData> Tag2NPCData;
