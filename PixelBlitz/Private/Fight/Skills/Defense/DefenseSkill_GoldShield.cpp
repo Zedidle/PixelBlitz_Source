@@ -1,17 +1,20 @@
-// 金钱盾（Ability.GoldShield）实现。汇率=10% 伤害，RoundToInt 取整保底 1 金；
+// 金钱盾（Ability.GoldShield）实现。代扣比例走 ExtendData（Ability.GoldShield.Set.DamageDeductPercent，未配置回落 10%），
+// RoundToInt 取整保底 1 金；金币与伤害 1:1，被代扣的部分从伤害中扣除（OutDamage = InDamage - ShieldCost）；
 // 「若金币足够」= TrySpendGold 事务性整笔回滚，不足则本击不代扣、伤害照常生效。
 // 散落总额=代扣额（守恒：散落=代扣=拾回）；拾取走 B_PickUpItem_Gold/APickupGoldCoin 的 JustPickedGolds 链路原样复用。
 
 #include "Fight/Skills/Defense/DefenseSkill_GoldShield.h"
 
 #include "Character/BasePXCharacter.h"
+#include "Character/Components/AbilityComponent.h"
 #include "Fight/Components/StateComponent.h"
+#include "PXGameplayTags.h"
 #include "Utilitys/CommonFuncLib.h"
 #include "Utilitys/GoldEconomyFuncLib.h"
 
-bool ADefenseSkill_GoldShield::OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop)
+bool ADefenseSkill_GoldShield::OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage)
 {
-	// 默认原样放行；本技能只代扣不改伤（OutDamage 恒 = InDamage），也不截断盾链
+	// 默认原样放行（金币不足/致命伤/无天赋等不代扣路径，OutDamage 恒 = InDamage）
 	OutDamage = InDamage;
 
 	// 技能由 AbilityComponent::SpawnOwnedSkill 以角色为 Owner 生成并 Attach，GetOwner 即角色
@@ -29,8 +32,23 @@ bool ADefenseSkill_GoldShield::OnBeAttacked(AActor* Maker, int InDamage, int& Ou
 	if (InDamage >= State->GetHP()) return false;
 
 	// 伤害基准 = 盾链入伤（已被更高优先级盾削减后的值）；链后 Maker 的 DamagePlus 加伤部分不参与代扣。
-	const int ShieldCost = FMath::Max(1, FMath::RoundToInt32(InDamage * 0.1f));
+	// 代扣比例走 ExtendData（Ability.GoldShield.Set.DamageDeductPercent，天赋表 ExtendData 列配置），
+	// 未配置时回落默认 10%。
+	float DeductPercent = 0.1f;
+	if (UAbilityComponent* AbilityComponent = Character->GetComponentByClass<UAbilityComponent>())
+	{
+		float ConfiguredPercent = 0.f;
+		if (AbilityComponent->FindExtendData(TAG("Ability.GoldShield.Set.DamageDeductPercent"), ConfiguredPercent))
+		{
+			DeductPercent = ConfiguredPercent;
+		}
+	}
+	const int ShieldCost = FMath::Max(1, FMath::RoundToInt32(InDamage * DeductPercent));
 	if (!UGoldEconomyFuncLib::TrySpendGold(Character, ShieldCost)) return false;
+
+	// 代扣成功：金币与伤害 1:1，被代扣的部分从伤害中扣除（OutDamage 即代扣后的落地伤害；
+	// GetDamageRemPercent 恒 1.0，框架不再二次折算）
+	OutDamage = InDamage - ShieldCost;
 
 	// 代扣的金币弹出散落地上可重新拾取；拾取入账 JustPickedGolds 链路原样复用
 	UGoldEconomyFuncLib::ScatterGoldPickups(Character, ShieldCost, Character->GetActorLocation());

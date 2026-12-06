@@ -1,4 +1,6 @@
-// 金钱盾（Ability.GoldShield）：盾类防御技能，非致命伤害时伤害的 10% 由金币代扣，
+// 金钱盾（Ability.GoldShield）：盾类防御技能，非致命伤害时按 ExtendData 配置比例由金币代扣
+// （Ability.GoldShield.Set.DamageDeductPercent，未配置回落 10%），金币与伤害 1:1，
+// 被代扣的部分从伤害中扣除（OutDamage = InDamage - ShieldCost），
 // 被代扣的金币弹出散落地上可重新拾取（拾回=零净损，捡不回=真损，形成受伤时的拾取压力）。
 // 归属 UAbilityComponent::OnBeAttacked_Implementation 的 DefenseSkills 盾链（用户定稿，与金币替身同流程），
 // 取代旧 BasePXCharacter::OnHPChanged 拦截方案。
@@ -25,5 +27,8 @@ public:
 	 *
 	 * 返回值沿用基类语义：本次是否实际生效（代扣了金币）。
 	 */
-	virtual bool OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop) override;
+	virtual bool OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage) override;
+
+	// OutDamage 已是代扣后的精确落地伤害（InDamage - ShieldCost），比例折算必须豁免，恒 1.0
+	virtual float GetDamageRemPercent() const override { return 1.0f; }
 };

@@ -223,11 +223,11 @@ bool ABaseSkill::OnKillEnemy()
 	return true;
 }
 
-bool ABaseSkill::OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop)
+bool ABaseSkill::OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage)
 {
 	if (ActivateTiming != EAbilityTiming::BeAttacked) return false;
 	ApplyAttributeEffects();
-	return BP_OnBeAttacked(Maker, InDamage, OutDamage, Stop);
+	return BP_OnBeAttacked(Maker, InDamage, OutDamage);
 }
 
 bool ABaseSkill::OnHitWeakPoint(AActor* Receiver)

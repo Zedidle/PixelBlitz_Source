@@ -23,6 +23,12 @@ void ABaseDefenseSkill::OnDefenseEffect_Implementation(AActor* Actor)
 	}
 }
 
+float ABaseDefenseSkill::GetDamageRemPercent() const
+{
+	// 无 DataAsset 的盾（如未配表的 BP 盾）按原样放行处理，避免误伤
+	return DataAsset ? DataAsset->DamageRemPercent : 1.0f;
+}
+
 void ABaseDefenseSkill::BeginPlay()
 {
 	Super::BeginPlay();
@@ -31,7 +37,6 @@ void ABaseDefenseSkill::BeginPlay()
 	{
 		AbilityTag = DataAsset->AbilityTag;
 		Priority = DataAsset->Priority;
-		StopPropagation = DataAsset->StopPropagation;
 	}
 	
 }

@@ -955,18 +955,32 @@ void UAbilityComponent::OnBeAttacked_Implementation(AActor* Maker, int InDamage,
 	{
 		for (auto& Skill : DefenseSkills)
 		{
-			if (!Skill) continue;
-	
-			bool stop;
-			int _OutDamage;
-			Skill->OnBeAttacked(Maker, RemDamage, _OutDamage, stop);
+			if (!IsValid(Skill)) continue;
+
+			// 出参必须预初始化：盾类技能（C++ 盾与 BP 盾）存在大量「提前 return 不写 OutDamage」
+			// 的路径（ABaseSkill::OnBeAttacked 的 ActivateTiming 闸门、BP 盾未实现 BP_OnBeAttacked 等）。
+			// 若留给未初始化栈值，会把前面盾（如魔法护盾 OutDamage=0）已削减的 RemDamage 用垃圾值
+			// 冲回原伤，导致致命伤穿盾致死。
+			int _OutDamage = RemDamage;
+			// 返回值 = 本次是否实际触发（拦截了伤害）
+			const bool bTriggered = Skill->OnBeAttacked(Maker, RemDamage, _OutDamage);
 
 			// 某些防御性技能不只是削减伤害
 			if (!bForce)
 			{
 				RemDamage = _OutDamage;
+
+				// 盾实际触发时，把本盾输出按 DataAsset.DamageRemPercent 四舍五入折算后传给下一盾；
+				// 未触发（护盾 CD 中、金币不足等）原样放行，比例不生效
+				if (bTriggered)
+				{
+					RemDamage = FMath::RoundToInt32(RemDamage * Skill->GetDamageRemPercent());
+				}
 			}
-			if (stop) break;
+
+			// 四舍五入后剩余伤害 <= 1 即无可再抵消，不再向后传递
+			// （DamageRemPercent=0 的全额抵消即旧 StopPropagation=true 的等价语义）
+			if (RemDamage <= 1) break;
 		}
 	}
 	

@@ -409,7 +409,7 @@ void UGA_GoldSword::OnCharacterReadyToStart(ABasePXCharacter* Character)
 void UGA_GoldSword::OnCarriedGoldChanged(ABasePXCharacter* Character)
 {
 	GoldCarryStair::RefreshStairBuff(Character, TAG("Ability.GoldSword"),
-		EPXAttribute::CurAttackValue, TAG("Ability.GoldShield.Set.AttackPlusPercentPer10Gold"));
+		EPXAttribute::CurAttackValue, TAG("Ability.GoldSword.Set.AttackPlusPercentPer10Gold"));
 }
 
 UGA_GoldWind::UGA_GoldWind()

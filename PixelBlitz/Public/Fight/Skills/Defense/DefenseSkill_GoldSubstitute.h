@@ -24,7 +24,10 @@ public:
 	 *
 	 * 返回值沿用基类语义：本次是否实际生效（消耗了金币）。
 	 */
-	virtual bool OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop) override;
+	virtual bool OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage) override;
+
+	// 缺口公式已在 OutDamage 精确算好「伤害落地后 HP 恰剩 1」，比例折算必须豁免，恒 1.0
+	virtual float GetDamageRemPercent() const override { return 1.0f; }
 
 	// 触发成功时给角色的向上弹射速度（cm/s，velocity-change AddImpulse，水平速度不受影响）。
 	// 调参入口在 BP 包装 B_DefenseSkill_GoldSubstitute（未覆写则用此默认值）。

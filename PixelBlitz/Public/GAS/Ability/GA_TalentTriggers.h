@@ -125,7 +125,7 @@ namespace GoldCarryStair
 		EPXAttribute Attribute, const FGameplayTag& Per10GoldPercentTag);
 }
 
-// 金币为剑：每携带 10 金币攻击力 +Per10GoldPercent（ExtendData=Ability.GoldShield.Set.AttackPlusPercentPer10Gold，
+// 金币为剑：每携带 10 金币攻击力 +Per10GoldPercent（ExtendData=Ability.GoldSword.Set.AttackPlusPercentPer10Gold，
 // Talent.csv NewRow_14），Timing = PickGold + 开局带入兜底 + 扣款/撒币即时重算（OnCarriedGoldChanged）
 UCLASS()
 class PIXELBLITZ_API UGA_GoldSword : public UPXGameplayAbility

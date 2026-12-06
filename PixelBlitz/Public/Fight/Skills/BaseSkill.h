@@ -184,9 +184,9 @@ public:
 	virtual bool OnKillEnemy();
 
 	UFUNCTION(BlueprintImplementableEvent, DisplayName="OnBeAttacked")
-	bool BP_OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop);
+	bool BP_OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage);
 	UFUNCTION(Category="Skill | Timing")
-	virtual bool OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop);
+	virtual bool OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage);
 
 	UFUNCTION(BlueprintImplementableEvent, DisplayName="OnHitWeakPoint")
 	bool BP_OnHitWeakPoint(AActor* Receiver);

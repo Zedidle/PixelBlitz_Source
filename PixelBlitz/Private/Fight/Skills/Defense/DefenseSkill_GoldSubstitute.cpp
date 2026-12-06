@@ -15,9 +15,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "TimerManager.h"
 
-bool ADefenseSkill_GoldSubstitute::OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop)
+bool ADefenseSkill_GoldSubstitute::OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage)
 {
-	// 默认原样放行；仅抵扣成功时改写 OutDamage 并截断盾链
+	// 默认原样放行；仅抵扣成功时改写 OutDamage（伤害落地后 HP 恰剩 1，余伤 <= 1 盾链自然终止）
 	OutDamage = InDamage;
 
 	// 技能由 AbilityComponent::SpawnOwnedSkill 以角色为 Owner 生成并 Attach，GetOwner 即角色
@@ -44,7 +44,6 @@ bool ADefenseSkill_GoldSubstitute::OnBeAttacked(AActor* Maker, int InDamage, int
 	// 抵扣成功：缺口由本技能吃掉，伤害落地后 HP 恰好剩 1（链后 CalAcceptDamage/OnDefendingHit 只会再减不会加，
 	// HP >= 1 → DecreaseHP 的 PendingLethalDamage 自动记 0，无需手工清理）。
 	OutDamage = InDamage - Shortfall;
-	Stop = true;
 	Character->bGoldSubstituteUsedThisLife = true;
 
 	// 向上弹射（保 1 HP 的喘息窗口）：延后一帧施加，躲开 KnockBack 的 StopMovementImmediately。
