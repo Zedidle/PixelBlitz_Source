@@ -927,7 +927,11 @@ void UAbilityComponent::OnBeAttacked_Implementation(AActor* Maker, int InDamage,
 		return;
 	}
 	
-	if (!CachedASC || !Maker || !Maker->Implements<UFight_Interface>())
+	// Maker 不要求实现 Fight_Interface：盾是否生效只取决于受击者状态，
+	// 环境伤害源（如 B_Bomb 等直接继承 Actor 的 BP）也应能被盾链（魔法护盾等）识别并抵消。
+	// 后续依赖 Maker 接口的点已各自有保护：CalAcceptDamage/KnockBack/血特效判空或判接口，
+	// BOSS 判定见下方显式 Implements 检查，ListenHurtInstigatorDead 内部自带接口闸门
+	if (!CachedASC || !Maker)
 	{
 		OutDamage = InDamage;
 		return;
@@ -984,7 +988,9 @@ void UAbilityComponent::OnBeAttacked_Implementation(AActor* Maker, int InDamage,
 		}
 	}
 	
-	if (!Execute_GetOwnCamp(Maker).HasTag(TAG("Enemy.BOSS")))
+	// Maker 可能不实现 Fight_Interface（环境伤害源，如 B_Bomb）：无接口视为非 BOSS，
+	// 避免对非战斗单位直接 Execute_GetOwnCamp 打出脚本警告（行为与空容器返回一致）
+	if (!Maker->Implements<UFight_Interface>() || !Execute_GetOwnCamp(Maker).HasTag(TAG("Enemy.BOSS")))
 	{	
 		if (CachedASC->TryActivateAbilityByTagName("Ability.SkyHandPower.QTE"))
 		{

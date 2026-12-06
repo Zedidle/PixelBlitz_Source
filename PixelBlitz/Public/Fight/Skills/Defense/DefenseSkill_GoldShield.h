@@ -23,7 +23,9 @@ public:
 	 *
 	 * 有意不调用 Super::OnBeAttacked：基类 ABaseSkill::OnBeAttacked 有 ActivateTiming==BeAttacked 闸门，
 	 * 表填 BeDamaged 会被静默跳过（与金币替身同理，EAbilityTiming::BeDamaged 全工程无派发点）。
-	 * DataAsset 的 NS_OnEffect/SC_OnEffect 表现由 ABaseDefenseSkill::OnBeAttacked 在进入本函数前播放。
+	 * 因此基类 OnBeAttacked 内的表现（OnDefenseEffect 播 NS_OnEffect/SC_OnEffect）与 CD 流程
+	 * （ConsumeEffective：熄灭图标/常驻 Niagara + 读 Ability.GoldShield.CD 起计时器）无法自动执行，
+	 * 在实现里代扣成功后手动补调；CD 闸门（!bEffective 放行）同样在本函数开头自管。
 	 *
 	 * 返回值沿用基类语义：本次是否实际生效（代扣了金币）。
 	 */

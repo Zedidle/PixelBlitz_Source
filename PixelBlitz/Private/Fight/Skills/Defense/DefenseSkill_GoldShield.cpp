@@ -17,6 +17,10 @@ bool ADefenseSkill_GoldShield::OnBeAttacked(AActor* Maker, int InDamage, int& Ou
 	// 默认原样放行（金币不足/致命伤/无天赋等不代扣路径，OutDamage 恒 = InDamage）
 	OutDamage = InDamage;
 
+	// CD 中放行（与基类盾一致）：ExtendData 配置了 Ability.GoldShield.CD 后触发即进 CD，
+	// 期间不再代扣、不播特效，伤害原样传递给下一盾
+	if (!bEffective) return false;
+
 	// 技能由 AbilityComponent::SpawnOwnedSkill 以角色为 Owner 生成并 Attach，GetOwner 即角色
 	ABasePXCharacter* Character = Cast<ABasePXCharacter>(GetOwner());
 	if (!Character) return false;
@@ -62,6 +66,11 @@ bool ADefenseSkill_GoldShield::OnBeAttacked(AActor* Maker, int InDamage, int& Ou
 
 	// DataAsset 配了 NS_OnEffect/SC_OnEffect 则播盾触发特效音效（与金币替身同口径）
 	OnDefenseEffect(nullptr);
+
+	// 触发后消费：熄灭 BuffOnWidget 图标 + 常驻 Niagara，读 Ability.GoldShield.CD 起计时器；
+	// 未配置 .CD / CD=0 时下一帧复亮（统一走基类 ConsumeEffective，本类不调 Super::OnBeAttacked
+	// 避开 ActivateTiming 闸门，故必须在此手动消费）
+	ConsumeEffective();
 
 	return true;
 }
