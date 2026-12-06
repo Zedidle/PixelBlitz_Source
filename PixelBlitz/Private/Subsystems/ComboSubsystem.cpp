@@ -147,7 +147,7 @@ int UComboSubsystem::CalDamageByComboWeakPoint(int InitDamage)
 	ScheduleComboDecay();
 	UpdateBgmDuck();	// 连击激活：开启 BGM 闪避（幂等，激活期间只 Push 一次）
 
-	return InitDamage * (1 + GetDamagePlusPercent());
+	return FMath::RoundToInt32(InitDamage * (1 + GetDamagePlusPercent()));
 }
 
 void UComboSubsystem::ScheduleComboDecay()
