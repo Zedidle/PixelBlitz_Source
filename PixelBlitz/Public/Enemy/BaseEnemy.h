@@ -151,6 +151,8 @@ class PIXELBLITZ_API ABaseEnemy : public APaperZDCharacter, public IFight_Interf
 public:
 	ABaseEnemy(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	UEnemyDataAsset* GetDataAsset() const { return DataAsset; }
+
 	UFUNCTION(BlueprintCallable)
 	void ActivateSummonSkill(FName SummonedID, int SkillLevel = 1);
 	

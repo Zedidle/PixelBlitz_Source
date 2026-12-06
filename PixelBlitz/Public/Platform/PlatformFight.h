@@ -32,6 +32,10 @@ class PIXELBLITZ_API APlatformFight : public ABasePlatform
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, meta = (AllowPrivateAccess = true))
 	float ViewRotateFactor = 0.15f;
+
+	// 玩家在怪物未清空时逃出战斗区受到的伤害（0 = 不扣血）
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0", AllowPrivateAccess = true))
+	int EscapeDamage = 10;
 	
 	FGameplayMessageListenerHandle ListenerHandle_OnEnemyDie;
 	

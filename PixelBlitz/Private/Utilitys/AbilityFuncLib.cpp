@@ -56,9 +56,19 @@ void UAbilityFuncLib::UnlockTalent(UObject* WorldContextObject, const FGameplayT
 	
 }
 
-bool UAbilityFuncLib::TalentHadUnlock(UObject* WorldContextObject, const FGameplayTag& Tag)
+bool UAbilityFuncLib::TalentIsUnlock(UObject* WorldContextObject, const FGameplayTag& Tag)
 {
 	UPXBasicBuildSaveGame* BasicBuildSaveGame = UPXSaveGameSubSystemFuncLib::GetBasicBuildData(WorldContextObject);
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN_VAL(BasicBuildSaveGame, false);
+
+	UGameInstance* GameInstance = UGameplayStatics::GetGameInstance(WorldContextObject);
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN_VAL(GameInstance, false);
+	UDataTableSubsystem* DataTableSubsystem = GameInstance->GetSubsystem<UDataTableSubsystem>();
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN_VAL(DataTableSubsystem, false);
+
+	const FTalent Talent = DataTableSubsystem->GetTalentDataByTag(Tag);
+	if (!Talent.TalentTag.IsValid()) return false;
+	if (!Talent.DefaultLock) return true;
+	
 	return BasicBuildSaveGame->UnlockedTalents.Contains(Tag);
 }

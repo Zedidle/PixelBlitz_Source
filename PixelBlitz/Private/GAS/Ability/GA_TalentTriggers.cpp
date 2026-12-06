@@ -7,6 +7,7 @@
 #include "Fight/Components/StateComponent.h"
 #include "PixelBlitz/PixelBlitz.h"
 #include "Subsystems/TimerManagerFuncLib.h"
+#include "Utilitys/GoldEconomyFuncLib.h"
 
 #define LOCTEXT_NAMESPACE "PX"
 
@@ -331,6 +332,116 @@ void UGA_Immortal::MakeEffect(ABasePXCharacter* PXCharacter)
 	PXCharacter->StateComponent->IncreaseHP(HPEffect, PXCharacter);
 
 	BeginPrepare(PXCharacter);
+}
+
+// ================= 金币为剑 / 金币为风（携带量阶梯，共用刷新） =================
+
+namespace
+{
+	// 每档金币数与加成封顶：档宽 10 写在 Tag 名（Per10Gold）里；封顶 30% 即天赋描述「上限 +30%」。
+	// 每档百分比 = CSV ExtendData（测试期想回 10%/档只改 CSV 数值，封顶不变仍为 30%=3 档）。
+	constexpr int GoldCarryPerStep = 10;
+	constexpr float GoldCarryMaxPercent = 0.30f;
+}
+
+void GoldCarryStair::RefreshStairBuff(ABasePXCharacter* Character, const FGameplayTag& TalentTag,
+	EPXAttribute Attribute, const FGameplayTag& Per10GoldPercentTag)
+{
+	if (!Character || !Character->AbilityComponent || !Character->BuffComponent) return;
+
+	UBuffComponent* BuffComponent = Character->BuffComponent;
+
+	float Per10GoldPercent = 0.f;
+	if (!Character->AbilityComponent->FindExtendData(Per10GoldPercentTag, Per10GoldPercent))
+	{
+		// 数值放 CSV：ExtendData 未配（天赋未选中→InitTalents 不汇入）= 无加成，清残留 Buff
+		BuffComponent->RemoveBuff(TalentTag);
+		return;
+	}
+
+	// 目标加成 = floor(携带金币 / 10) 档 × 每档百分比，封顶 30%
+	const int Steps = UGoldEconomyFuncLib::GetCarriedGold(Character) / GoldCarryPerStep;
+	const float TargetPercent = FMath::Min(Steps * Per10GoldPercent, GoldCarryMaxPercent);
+
+	// 百分比未变化直接返回，防止每次拾币 RemoveBuff→Add 导致 Buff 图标闪烁
+	if (FMath::IsNearlyEqual(BuffComponent->GetAttributeEffectByTag(TalentTag, Attribute).EffectedPercent,
+		TargetPercent, KINDA_SMALL_NUMBER))
+	{
+		return;
+	}
+
+	// 全量重挂：RemoveBuff 同步清图标 + 属性注册表，再按新百分比施加（Value=0 纯百分比加成，
+	// Percent 语义走 UpdateAttribute 重算 Cur = Basic×(1+Pct)+Val）
+	BuffComponent->RemoveBuff(TalentTag);
+	if (TargetPercent > 0.f)
+	{
+		BuffComponent->AddAttributeEffect(TalentTag, Attribute, false, TargetPercent, 0.f);
+		BuffComponent->AddBuffByTag(TalentTag); // BuffOnWidget 表无该 Tag 行时静默无图标，不报错
+	}
+}
+
+UGA_GoldSword::UGA_GoldSword()
+{
+	SetAssetTags(FGameplayTagContainer(TAG("Ability.GoldSword")));
+}
+
+void UGA_GoldSword::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
+                                    const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
+                                    const FGameplayEventData* TriggerEventData)
+{
+	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+
+	// 拾取金币 → 携带量可能升档，按新阶梯重挂攻击加成
+	if (ABasePXCharacter* PXCharacter = Cast<ABasePXCharacter>(GetPawn()))
+	{
+		OnCarriedGoldChanged(PXCharacter);
+	}
+
+	K2_EndAbility();
+}
+
+void UGA_GoldSword::OnCharacterReadyToStart(ABasePXCharacter* Character)
+{
+	// 开局带入兜底与扣款/撒币即时重算共用同一重算入口
+	OnCarriedGoldChanged(Character);
+}
+
+void UGA_GoldSword::OnCarriedGoldChanged(ABasePXCharacter* Character)
+{
+	GoldCarryStair::RefreshStairBuff(Character, TAG("Ability.GoldSword"),
+		EPXAttribute::CurAttackValue, TAG("Ability.GoldShield.Set.AttackPlusPercentPer10Gold"));
+}
+
+UGA_GoldWind::UGA_GoldWind()
+{
+	SetAssetTags(FGameplayTagContainer(TAG("Ability.GoldWind")));
+}
+
+void UGA_GoldWind::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
+                                   const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
+                                   const FGameplayEventData* TriggerEventData)
+{
+	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+
+	// 拾取金币 → 携带量可能升档，按新阶梯重挂移速加成
+	if (ABasePXCharacter* PXCharacter = Cast<ABasePXCharacter>(GetPawn()))
+	{
+		OnCarriedGoldChanged(PXCharacter);
+	}
+
+	K2_EndAbility();
+}
+
+void UGA_GoldWind::OnCharacterReadyToStart(ABasePXCharacter* Character)
+{
+	// 开局带入兜底与扣款/撒币即时重算共用同一重算入口
+	OnCarriedGoldChanged(Character);
+}
+
+void UGA_GoldWind::OnCarriedGoldChanged(ABasePXCharacter* Character)
+{
+	GoldCarryStair::RefreshStairBuff(Character, TAG("Ability.GoldWind"),
+		EPXAttribute::CurSpeed, TAG("Ability.GoldWind.Set.SpeedPlusPercentPer10Gold"));
 }
 
 #undef LOCTEXT_NAMESPACE

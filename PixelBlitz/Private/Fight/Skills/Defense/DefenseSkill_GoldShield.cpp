@@ -1,0 +1,49 @@
+// 金钱盾（Ability.GoldShield）实现。汇率=10% 伤害，RoundToInt 取整保底 1 金；
+// 「若金币足够」= TrySpendGold 事务性整笔回滚，不足则本击不代扣、伤害照常生效。
+// 散落总额=代扣额（守恒：散落=代扣=拾回）；拾取走 B_PickUpItem_Gold/APickupGoldCoin 的 JustPickedGolds 链路原样复用。
+
+#include "Fight/Skills/Defense/DefenseSkill_GoldShield.h"
+
+#include "Character/BasePXCharacter.h"
+#include "Fight/Components/StateComponent.h"
+#include "Utilitys/CommonFuncLib.h"
+#include "Utilitys/GoldEconomyFuncLib.h"
+
+bool ADefenseSkill_GoldShield::OnBeAttacked(AActor* Maker, int InDamage, int& OutDamage, bool& Stop)
+{
+	// 默认原样放行；本技能只代扣不改伤（OutDamage 恒 = InDamage），也不截断盾链
+	OutDamage = InDamage;
+
+	// 技能由 AbilityComponent::SpawnOwnedSkill 以角色为 Owner 生成并 Attach，GetOwner 即角色
+	ABasePXCharacter* Character = Cast<ABasePXCharacter>(GetOwner());
+	if (!Character) return false;
+
+	UStateComponent* State = Character->StateComponent;
+	if (!State) return false;
+
+	// 天赋判定与旧 OnHPChanged 方案一致：ChosenTalents 含天赋 Tag（游戏内天赋界面选中即生效）
+	if (!UGoldEconomyFuncLib::HasGoldShieldTalent(Character)) return false;
+
+	// 致命伤不代扣（冻结设计「金钱盾只管非致命伤」）：交由更低优先级的金币替身兜底，链内天然互斥。
+	// 当前 HP 尚未被本次伤害触碰（盾链在 DecreaseHP 写属性之前）。
+	if (InDamage >= State->GetHP()) return false;
+
+	// 伤害基准 = 盾链入伤（已被更高优先级盾削减后的值）；链后 Maker 的 DamagePlus 加伤部分不参与代扣。
+	const int ShieldCost = FMath::Max(1, FMath::RoundToInt32(InDamage * 0.1f));
+	if (!UGoldEconomyFuncLib::TrySpendGold(Character, ShieldCost)) return false;
+
+	// 代扣的金币弹出散落地上可重新拾取；拾取入账 JustPickedGolds 链路原样复用
+	UGoldEconomyFuncLib::ScatterGoldPickups(Character, ShieldCost, Character->GetActorLocation());
+
+	// 刷新 HUD 随身钱包显示（TrySpendGold 只改 MainData；剑/风跌档刷新已由 TrySpendGold 尾部完成）
+	Character->RefreshWalletHUD();
+
+	UCommonFuncLib::SpawnFloatingText(
+		FText::FromString(FString::Printf(TEXT("-%d"), ShieldCost)),
+		Character->GetActorLocation(), FLinearColor(1.0f, 0.8f, 0.0f, 1.0f));
+
+	// DataAsset 配了 NS_OnEffect/SC_OnEffect 则播盾触发特效音效（与金币替身同口径）
+	OnDefenseEffect(nullptr);
+
+	return true;
+}

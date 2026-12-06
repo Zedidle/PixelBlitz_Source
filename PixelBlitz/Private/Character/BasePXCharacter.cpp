@@ -66,6 +66,7 @@
 #include "UI/UIManager.h"
 #include "Utilitys/CommonFuncLib.h"
 #include "Utilitys/DebugFuncLab.h"
+#include "Utilitys/GoldEconomyFuncLib.h"
 #include "Utilitys/PXGameplayStatics.h"
 #include "Utilitys/SoundFuncLib.h"
 #include "Utilitys/UserWidgetFuncLib.h"
@@ -944,6 +945,9 @@ void ABasePXCharacter::ReadyToStart_Implementation()
 	if (AbilityComponent)
 	{
 		AbilityComponent->LoadAbilities();
+		// 需要开局兜底的天赋 GA（如金币为剑/风的带入金币阶梯检查）在此统一派发：
+		// 触发点归组件、知识归 GA，本类不感知任何具体天赋
+		AbilityComponent->DispatchCharacterReadyToStart();
 	}
 	if (BuffComponent)
 	{
@@ -955,7 +959,8 @@ int ABasePXCharacter::GetAttackDamage_Implementation()
 {
 	int AttackDamagePlus = AbilityComponent ? AbilityComponent->GetAttackDamagePlusRealtime() : 0;
 
-	const int BaseDamage = AttackDamagePlus + (CachedASC ? static_cast<int>(CachedASC->GetAttributeValue(EPXAttribute::CurAttackValue)) : 1);
+	// 百分比加成（金币为剑等）落在小数上时四舍五入而非截断：基础攻 15 ×1.05=15.75 应记 16 而非 15
+	const int BaseDamage = AttackDamagePlus + (CachedASC ? FMath::RoundToInt(CachedASC->GetAttributeValue(EPXAttribute::CurAttackValue)) : 1);
 
 	// 近战蓄力乘区：入场 1.3 倍 → 满蓄 1.5 倍（释放瞬间锁存，攻击结束/被打断后回归 1）
 	const float ChargeDamageMultiplier = GetAttackChargeDamageMultiplier();
@@ -999,6 +1004,14 @@ FVector ABasePXCharacter::GetAttackRepel_Implementation()
 
 void ABasePXCharacter::Revive_Implementation()
 {
+	// 金币替身每条命一次：原地复活/复活点复活均汇到此处，复活即恢复可用
+	bGoldSubstituteUsedThisLife = false;
+	// 替身触发时消耗掉了 Buff 图标，复活且本局仍选中该天赋则恢复 HUD 显示（对应 InitTalents 的 InitBuffOnWidget）
+	if (UGoldEconomyFuncLib::HasGoldSubstituteTalent(this) && BuffComponent)
+	{
+		BuffComponent->AddBuffByTag(TAG("Ability.GoldSubstitute"));
+	}
+
 	if (StateComponent)
 	{
 		StateComponent->SetHP(StateComponent->GetMaxHP());
@@ -1219,7 +1232,6 @@ void ABasePXCharacter::OnHPChanged(int32 OldValue, int32 NewValue)
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(CustomSettings)
 	UPXForceFeedbackEffectDataAsset* ForceFeedbackEffectDataAsset = CustomSettings->ForceFeedbackEffectDataAsset.LoadSynchronous();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(ForceFeedbackEffectDataAsset)
-
 
 	if (NewValue < OldValue && (Execute_GetOwnCamp(this).HasTag(TAG("Player")) || GetController()->IsLocalController()))
 	{
@@ -1891,7 +1903,27 @@ void ABasePXCharacter::OnPickGold_Implementation()
 {
 	if (AbilityComponent)
 	{
+		// 金币为剑/风的携带量阶梯刷新走 GA 体系（Timing=PickGold，AbilityComponent::OnPickGold_Implementation
+		// 内部会 ActivateAbilityByTiming(PickGold) 派发到 UGA_GoldSword/UGA_GoldWind）
 		Execute_OnPickGold(AbilityComponent);
+	}
+	if (PlayerStatusWidget)
+	{
+		// 先走不可覆写的刷新函数保证计数一定更新，再发 BP 可覆写的表现事件（BP 覆写吞掉 Parent 也不影响数据）
+		PlayerStatusWidget->RefreshGoldNum();
+		PlayerStatusWidget->OnPickGold();
+	}
+}
+
+// HUD 随身钱包刷新公开入口：PlayerStatusWidget 是 private（类首默认私有段，AllowPrivateAccess 只放行 BP），
+// 类外（金币替身防御技能）不能直调 Widget，统一走此方法。表现层与 OnPickGold_Implementation 的 Widget 段
+// 逐字一致，但不调 Execute_OnPickGold / 剑风刷新——花费语义不派发 PickGold Timing，且 TrySpendGold 尾部已刷剑/风。
+void ABasePXCharacter::RefreshWalletHUD()
+{
+	if (PlayerStatusWidget)
+	{
+		PlayerStatusWidget->RefreshGoldNum();
+		PlayerStatusWidget->OnPickGold();
 	}
 }
 

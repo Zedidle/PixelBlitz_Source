@@ -4,11 +4,11 @@
 #include "Enemy/BaseEnemy.h"
 
 #include "NiagaraFunctionLibrary.h"
+#include "NiagaraComponent.h"
 #include "PaperFlipbookComponent.h"
 #include "PXGameplayTags.h"
 #include "StaticMeshAttributes.h"
 #include "Components/WidgetComponent.h"
-#include "Effects/PaperDeathEffect.h"
 #include "Enemy/Components/EnemyAIComponent.h"
 #include "Utilitys/SpaceFuncLib.h"
 #include "Kismet/GameplayStatics.h"
@@ -701,23 +701,6 @@ void ABaseEnemy::OnDie_Implementation()
 	DieRotationValue = 0;
 	RotationType = FMath::RandRange(0, 2);
 	RotationRot = FMath::RandBool();
-
-	// 纸片撕裂死亡表现：撕裂成功则隐藏原尸体并跳过尸体自转
-	if (DataAsset && DataAsset->bDeathPaperTear && GetSprite())
-	{
-		const FVector BurstDir = GetVelocity().GetSafeNormal();
-		if (APaperDeathEffect::SpawnPaperDeathEffect(this, GetSprite(), BurstDir, DataAsset->DeathPaintColor, DataAsset->PaperDeathEffectClass))
-		{
-			GetSprite()->SetVisibility(false);
-			DieRotationValue = 360.f;
-
-			// 尸体已消失，血条一并不再显示
-			if (UWidgetComponent* HealthWidget = FindComponentByClass<UWidgetComponent>())
-			{
-				HealthWidget->SetVisibility(false);
-			}
-		}
-	}
 }
 
 
@@ -758,7 +741,11 @@ void ABaseEnemy::OnHPChanged_Implementation(int32 OldValue, int32 NewValue)
 			}
 			if (UNiagaraSystem* NS_Die = DataAsset->NS_Die.LoadSynchronous())
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_Die, GetActorLocation());
+				if (UNiagaraComponent* NiagaraComp = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_Die, GetActorLocation()))
+				{
+					NiagaraComp->SetVariableLinearColor(TEXT("ColorA"), DataAsset->NSDieColorA);
+					NiagaraComp->SetVariableLinearColor(TEXT("ColorB"), DataAsset->NSDieColorB);
+				}
 			}
 		}
 

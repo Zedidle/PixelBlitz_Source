@@ -14,14 +14,20 @@ class PIXELBLITZ_API UPXBasicBuildSaveGame : public USaveGame
 {
 	GENERATED_BODY()
 public:
+	
+	// 存钱罐剩余金币，默认为 0，Demo为 80
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BasicBuild")
-	int RemainGoldNum;
+	int RemainGoldNum = 80;
+
+	// 金币经济：开局携带上限（默认 50；只约束从存钱罐带入，局内拾取无上限；未来钱包扩容天赋/升级直接改这里）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BasicBuild")
+	int DefaultCarryGoldCap = 50;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BasicBuild")
 	TArray<FGameplayTag> ChosenTalents;
 
 
-	// 当前累计可用天赋点，默认为10，Demo为50
+	// 当前累计可用天赋点，默认为 10，Demo为 50
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BasicBuild")
 	int TotalTalentPoint = 50;
 

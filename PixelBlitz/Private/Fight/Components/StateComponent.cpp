@@ -26,6 +26,8 @@
 #include "TimerManager.h"
 #include "Utilitys/DebugFuncLab.h"
 #include "Utilitys/PXGameplayStatics.h"
+#include "Enemy/BaseEnemy.h"
+#include "Enemy/EnemyDataAsset.h"
 
 #define LOCTEXT_NAMESPACE "PX"
 
@@ -281,6 +283,9 @@ void UStateComponent::DecreaseHP(int Damage, AActor* Maker, const FVector Knockb
 	int OutDamage = Damage;
 
 	IFight_Interface::Execute_OnBeAttacked(Owner, Maker, Damage, OutDamage, bForce);
+	// 【临时诊断】金币替身「扣款成功但仍死亡」排查：看 bForce 是否吞掉盾链改写（链出=入伤即中招）。定位后删除。
+	UE_LOG(LogTemp, Log, TEXT("[GoldSubDiag] 盾链后: 入伤=%d bForce=%d 盾链出=%d Maker=%s"),
+		Damage, bForce ? 1 : 0, OutDamage, Maker ? *Maker->GetName() : TEXT("None"));
 	const float KnockbackScale = Damage > 0 ? FMath::Max(static_cast<float>(OutDamage), 0.0f) / static_cast<float>(Damage) : 0.0f;
 	KnockBack(KnockbackForce * KnockbackScale, Maker);
 	
@@ -288,11 +293,18 @@ void UStateComponent::DecreaseHP(int Damage, AActor* Maker, const FVector Knockb
 	if (OutDamage <= 0) return;
 
 	int calDamage = CalAcceptDamage(OutDamage, Maker);
+	const int Diag_CalDamage = calDamage;
 	calDamage = IFight_Interface::Execute_OnDefendingHit(Owner, calDamage);
 
 	int preHealth = CachedASC->GetAttributeValue(EPXAttribute::HP);
 	int CurrentHealth = FMath::Max(preHealth - calDamage, 0);
+	// 【临时诊断】看链后是否被 Maker 的 DamagePlus / OnDefendingHit 抬回去（替身后 finalHP 应=1）。定位后删除。
+	UE_LOG(LogTemp, Log, TEXT("[GoldSubDiag] 结算: CalAccept=%d OnDefending后=%d preHP=%d finalHP=%d"),
+		Diag_CalDamage, calDamage, preHealth, CurrentHealth);
 	int ChangedValue = FMath::Abs(preHealth - CurrentHealth);
+	// 致命伤时在 floor 到 0 之前记录真实伤害（超额部分属性层看不到）；非致命清零。
+	// （金币替身已迁移至盾链 ADefenseSkill_GoldSubstitute，伤害在入 HP 前被改写、致命不再发生，本字段自动归 0。）
+	PendingLethalDamage = CurrentHealth <= 0 ? calDamage : 0;
 	if (ChangedValue <= 0) return;
 	
 	UPXSettingsShared* SettingsShared = UPXGameplayStatics::GetSettingsShared(GetWorld());
@@ -306,11 +318,24 @@ void UStateComponent::DecreaseHP(int Damage, AActor* Maker, const FVector Knockb
 		const UPXResourceDataAsset* ResourceDataAsset = Settings->ResourceDataAsset.LoadSynchronous();
 		CHECK_RAW_POINTER_IS_VALID_OR_RETURN(ResourceDataAsset)
 		
+		// 怪物受击时套用其 DataAsset 配置的血液颜色（与 NS_Die 同源）。
+		// 定稿：此处有意直接反向 cast ABaseEnemy 取配置（单一消费者，直观高效），
+		// 不走 Fight_Interface 间接层；若未来出现第二种 Owner 类型再考虑接口化。
+		const ABaseEnemy* Enemy = Cast<ABaseEnemy>(Owner);
+		const UEnemyDataAsset* EnemyData = Enemy ? Enemy->GetDataAsset() : nullptr;
+
 		if ( ChangedValue < 10)
 		{
 			if (UNiagaraSystem* NS_HitBlood_Little = ResourceDataAsset->NS_HitBlood_Little.LoadSynchronous())
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_HitBlood_Little, Owner->GetActorLocation());
+				if (UNiagaraComponent* NSEffect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_HitBlood_Little, Owner->GetActorLocation()))
+				{
+					if (EnemyData)
+					{
+						NSEffect->SetVariableLinearColor(TEXT("ColorA"), EnemyData->NSDieColorA);
+						NSEffect->SetVariableLinearColor(TEXT("ColorB"), EnemyData->NSDieColorB);
+					}
+				}
 			}
 		}
 		else
@@ -320,7 +345,15 @@ void UStateComponent::DecreaseHP(int Damage, AActor* Maker, const FVector Knockb
 				if (UNiagaraSystem* NS_HitBlood = ResourceDataAsset->NS_HitBlood.LoadSynchronous())
 				{
 					UNiagaraComponent* NSEffect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_HitBlood, Owner->GetActorLocation());
-					NSEffect->SetVariableVec3(FName("Dir"), (Owner->GetActorLocation() - Maker->GetActorLocation()).GetSafeNormal()) ;
+					if (NSEffect)
+					{
+						NSEffect->SetVariableVec3(FName("Dir"), (Owner->GetActorLocation() - Maker->GetActorLocation()).GetSafeNormal());
+						if (EnemyData)
+						{
+							NSEffect->SetVariableLinearColor(TEXT("ColorA"), EnemyData->NSDieColorA);
+							NSEffect->SetVariableLinearColor(TEXT("ColorB"), EnemyData->NSDieColorB);
+						}
+					}
 				}
 			}
 		}

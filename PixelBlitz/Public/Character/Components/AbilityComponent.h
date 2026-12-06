@@ -144,6 +144,18 @@ public:
 	UFUNCTION(BlueprintCallable)
 	void LoadAbilities();
 
+	// 角色就绪（ReadyToStart）时统一派发：遍历已授予 GA 调用 OnCharacterReadyToStart 虚函数。
+	// 需要「开局兜底」的天赋 GA 自行重写（如金币为剑/风的带入金币阶梯检查）；
+	// 触发点归组件、知识归 GA，ABasePXCharacter 不感知任何具体天赋。
+	UFUNCTION()
+	void DispatchCharacterReadyToStart();
+
+	// 随身金币变化（TrySpendGold 扣款/撒币成功）时统一派发：遍历已授予 GA 调用 OnCarriedGoldChanged 虚函数。
+	// 需要「扣款/撒币即时重算」的天赋 GA 自行重写（如金币为剑/风的阶梯跌档）；
+	// 触发点归组件、知识归 GA，经济函数库不感知任何具体天赋。
+	UFUNCTION()
+	void DispatchCarriedGoldChanged();
+
 	UFUNCTION(BlueprintCallable, BlueprintPure)
 	bool HasChosenAbility(const FGameplayTag& AbilityTag);
 

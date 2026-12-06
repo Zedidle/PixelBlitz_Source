@@ -11,6 +11,7 @@
 #include "Settings/Config/PXResourceDataAsset.h"
 #include "Sound/SoundCue.h"
 #include "Subsystems/DataTableSubsystem.h"
+#include "Utilitys/GoldEconomyFuncLib.h"
 #include "Utilitys/PXGameplayStatics.h"
 #include "Utilitys/SoundFuncLib.h"
 
@@ -33,6 +34,10 @@ void UPXGameInstance::ToHome()
 	UPXSaveGameSubsystem* PXSG = GetSubsystem<UPXSaveGameSubsystem>();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(PXSG)
 	
+	// 金币经济：任何「回到局外」路径都先把随身钱包全额入罐（100%，无死亡税）——
+	// Main_TotalInit 会清空 Main 存档，不先结算会丢钱；钱包为 0 时幂等无副作用
+	UGoldEconomyFuncLib::SettleRunGoldToBank(this, false);
+
 	PXSG->Main_TotalInit(ESaveDomain::Home);
 	PXSG->GetMainData()->RemLevels.Add(HomeLevelName);
 	
@@ -46,6 +51,9 @@ void UPXGameInstance::StartNewGuide()
 	UPXSaveGameSubsystem* PXSG = GetSubsystem<UPXSaveGameSubsystem>();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(PXSG)
 	
+	// 金币经济：开始教程前先把旧局随身钱包全额入罐（Main_TotalInit 会清空钱包，幂等）
+	UGoldEconomyFuncLib::SettleRunGoldToBank(this, false);
+
 	PXSG->Main_TotalInit(ESaveDomain::Guide);
 	PXSG->GetMainData()->RemLevels.Add(GuideLevelName);
 	PXSG->GetMainData()->CurCharacterName = "1"; // 默认红发剑客作为新手角色
@@ -67,6 +75,9 @@ void UPXGameInstance::StartNewGame(FString LevelTableName)
 	UDataTable* LevelData = DataTableSubsystem->GetDataTable(LevelTableName);
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(LevelData)
 	
+	// 金币经济：开新局前先把旧局遗留的随身钱包全额入罐（幂等；正常通关/死亡流程钱包已清零，此处只兜「中途弃局再开局」的漏）
+	UGoldEconomyFuncLib::SettleRunGoldToBank(this, false);
+
 	PXSG->Main_TotalInit(LevelType == ELevelType::Arena ? ESaveDomain::Arena : ESaveDomain::Race);
 
 	PXSG->GetMainData()->RemLevels.Empty();
@@ -116,6 +127,9 @@ void UPXGameInstance::StartNewGame(FString LevelTableName)
 		PXSG->GetMainData()->RemLevels.Add(Row.RowName);
 	}
 	
+	// 金币经济：新局开局从存钱罐带入随身钱包（受 DefaultCarryGoldCap 上限约束，罐同步扣减；教程/主城局不调用此函数故不带入）
+	UGoldEconomyFuncLib::CarryGoldFromBankAtRunStart(this);
+
 	PXSG->SaveMainData();
 	PXSG->SaveBasicBuildData();
 
@@ -270,6 +284,12 @@ void UPXGameInstance::OnPlayerDead_Implementation(bool& End)
 	
 	MainSaveGame->DieTimes++;
 	MainSaveGame->RemLife--;
-	
+
 	End = MainSaveGame->RemLife == -1;
+
+	if (End)
+	{
+		// 5 命耗尽退出闯关：死亡结算——随身钱包(含带入部分)按 50% 入罐；解锁逃税天赋(Ability.TaxEvade)后 100%
+		UGoldEconomyFuncLib::SettleRunGoldToBank(this, true);
+	}
 }

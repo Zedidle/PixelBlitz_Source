@@ -943,6 +943,7 @@ void UAbilityComponent::OnBeAttacked_Implementation(AActor* Maker, int InDamage,
 	// 所有涉及到 RemDamage 的都需要判断 bForce
 	if (!bForce)
 	{
+		// 不确定是否把受击触发的技能都归类的盾类
 		// 移形换影
 		if (CachedASC->TryActivateAbilityByTagName("Ability.Mobiliarbus"))
 		{
@@ -1016,6 +1017,38 @@ void UAbilityComponent::OnAttackWeakPoint_Implementation(AActor* Receiver)
 		}
 	}
 	ActivateAbilityByTiming(EAbilityTiming::AttackWeakPoint);
+}
+
+void UAbilityComponent::DispatchCharacterReadyToStart()
+{
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(CachedASC)
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(PXCharacter)
+
+	// 遍历已授予 GA，调用 OnCharacterReadyToStart（基类默认空实现）。
+	// 需要「开局兜底」的天赋 GA 自行重写——触发点归组件、知识归 GA，角色类不感知任何具体天赋。
+	for (const FGameplayAbilitySpec& Spec : CachedASC->GetActivatableAbilities())
+	{
+		if (UPXGameplayAbility* PXAbility = Cast<UPXGameplayAbility>(Spec.Ability))
+		{
+			PXAbility->OnCharacterReadyToStart(PXCharacter);
+		}
+	}
+}
+
+void UAbilityComponent::DispatchCarriedGoldChanged()
+{
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(CachedASC)
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(PXCharacter)
+
+	// 遍历已授予 GA，调用 OnCarriedGoldChanged（基类默认空实现）。
+	// 需要「扣款/撒币即时重算」的天赋 GA 自行重写——触发点归组件、知识归 GA，经济函数库不感知任何具体天赋。
+	for (const FGameplayAbilitySpec& Spec : CachedASC->GetActivatableAbilities())
+	{
+		if (UPXGameplayAbility* PXAbility = Cast<UPXGameplayAbility>(Spec.Ability))
+		{
+			PXAbility->OnCarriedGoldChanged(PXCharacter);
+		}
+	}
 }
 
 void UAbilityComponent::OnPickGold_Implementation()

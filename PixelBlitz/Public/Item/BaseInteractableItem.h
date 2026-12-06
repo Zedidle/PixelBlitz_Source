@@ -87,6 +87,6 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable, Category = InteractableItem, meta = (DisplayName = "OnInteractEffect"))
 	void BP_OnInteractEffect(AActor* OtherActor);
 	UFUNCTION()
-	void OnInteractEffect(AActor* OtherActor);
+	virtual void OnInteractEffect(AActor* OtherActor);
 	
 };

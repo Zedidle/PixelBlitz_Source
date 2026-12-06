@@ -27,6 +27,6 @@ public:
 	static void UnlockTalent(UObject* WorldContextObject, const FGameplayTag& Tag);
 	
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="AbilityFuncLib", meta =(WorldContext = "WorldContextObject"))
-	static bool TalentHadUnlock(UObject* WorldContextObject, const FGameplayTag& Tag);
+	static bool TalentIsUnlock(UObject* WorldContextObject, const FGameplayTag& Tag);
 
 };

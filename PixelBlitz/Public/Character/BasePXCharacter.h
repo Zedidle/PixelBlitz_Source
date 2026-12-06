@@ -208,6 +208,13 @@ public:
 	
 	void SetLanding(const bool V, const float time = 0.1f);
 
+	// 金币替身（Ability.GoldSubstitute）：致命伤时消耗金币抵缺口保 1 HP；每条命一次
+	bool bGoldSubstituteUsedThisLife = false;
+
+	// HUD 随身钱包刷新公开入口（RefreshGoldNum 保数据 + OnPickGold BP 表现事件，与 OnPickGold_Implementation
+	// 的表现层一致但不派发 PickGold Timing——花费语义≠拾取语义）。PlayerStatusWidget 是 private，
+	// 类外（如金币替身防御技能）统一走此方法，不得直调 Widget。
+	void RefreshWalletHUD();
 
 	void OnHPChanged(int32 OldValue, int32 NewValue);
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable)

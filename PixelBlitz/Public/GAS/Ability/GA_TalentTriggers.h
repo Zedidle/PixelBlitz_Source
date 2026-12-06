@@ -2,7 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "GAS/PXGameplayAbility.h"
+#include "GAS/AttributeSet/PXAttributeSet.h"
 #include "GA_TalentTriggers.generated.h"
+
+class ABasePXCharacter;
 
 /**
  * 天赋触发型 GA 集合：批量替代 ABaseSkill Actor 型天赋技能
@@ -110,4 +113,46 @@ protected:
 
 	void BeginPrepare(ABasePXCharacter* PXCharacter);
 	void MakeEffect(ABasePXCharacter* PXCharacter);
+};
+
+// 金币为剑/金币为风共用：按携带金币阶梯刷新 Buff（每 10 金币 +Per10GoldPercent，封顶 30%）。
+// 数值放 CSV（Talent 行 ExtendData，FindExtendData 读取，C++ 不兜底默认值：未配 = 无加成并清残留）。
+// 触发 = PickGold 派发（拾取金币时，用户定稿）+ 开局带入兜底（OnCharacterReadyToStart）+
+// 扣款/撒币即时重算（TrySpendGold 尾部派发 OnCarriedGoldChanged，用户定稿 2026-12-04：扣款/撒币即时跌档）。
+namespace GoldCarryStair
+{
+	PIXELBLITZ_API void RefreshStairBuff(ABasePXCharacter* Character, const FGameplayTag& TalentTag,
+		EPXAttribute Attribute, const FGameplayTag& Per10GoldPercentTag);
+}
+
+// 金币为剑：每携带 10 金币攻击力 +Per10GoldPercent（ExtendData=Ability.GoldShield.Set.AttackPlusPercentPer10Gold，
+// Talent.csv NewRow_14），Timing = PickGold + 开局带入兜底 + 扣款/撒币即时重算（OnCarriedGoldChanged）
+UCLASS()
+class PIXELBLITZ_API UGA_GoldSword : public UPXGameplayAbility
+{
+	GENERATED_BODY()
+
+public:
+	UGA_GoldSword();
+
+protected:
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void OnCharacterReadyToStart(ABasePXCharacter* Character) override;
+	virtual void OnCarriedGoldChanged(ABasePXCharacter* Character) override;
+};
+
+// 金币为风：每携带 10 金币移动速度 +Per10GoldPercent（ExtendData=Ability.GoldWind.Set.SpeedPlusPercentPer10Gold，
+// Talent.csv NewRow_15），Timing = PickGold + 开局带入兜底 + 扣款/撒币即时重算（OnCarriedGoldChanged）
+UCLASS()
+class PIXELBLITZ_API UGA_GoldWind : public UPXGameplayAbility
+{
+	GENERATED_BODY()
+
+public:
+	UGA_GoldWind();
+
+protected:
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void OnCharacterReadyToStart(ABasePXCharacter* Character) override;
+	virtual void OnCarriedGoldChanged(ABasePXCharacter* Character) override;
 };

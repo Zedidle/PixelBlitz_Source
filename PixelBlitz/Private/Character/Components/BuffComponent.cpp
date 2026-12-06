@@ -87,11 +87,13 @@ void UBuffComponent::CheckBuffExpire()
 
 	RemoveBuffEffects(RemovedTagsEffect);
 
-	if (BuffStateWidget)
+	// 到期且已无任何属性效果的 BUFF：同步清注册表 + HUD 过期动画
+	for (auto& ele : RemovedTagsEffect)
 	{
-		for (auto& ele : RemovedTagsEffect)
+		if (Tag2AttributeEnums.Contains(ele.Key)) continue;
+		ActiveBuffInfos.Remove(ele.Key);
+		if (BuffStateWidget)
 		{
-			if (Tag2AttributeEnums.Contains(ele.Key)) continue;
 			BuffStateWidget->BuffExpire(ele.Key);
 		}
 	}
@@ -153,6 +155,21 @@ void UBuffComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 bool UBuffComponent::BuffExist(FGameplayTag Tag) const
 {
 	return Tag2AttributeEnums.Contains(Tag);
+}
+
+FAttributeEffect UBuffComponent::GetAttributeEffectByTag(const FGameplayTag& Tag, EPXAttribute Attribute) const
+{
+	if (const FAttributeEffectData* Data = AttributeEffects.Find(Attribute))
+	{
+		if (const FAttributeEffect* Effect = Data->Tag2BuffEffect.Find(Tag))
+		{
+			return *Effect;
+		}
+	}
+	FAttributeEffect Empty;
+	Empty.EffectedPercent = 0.f;
+	Empty.EffectedValue = 0.f;
+	return Empty;
 }
 
 
@@ -253,10 +270,30 @@ void UBuffComponent::RemoveBuff(const FName& TagName)
 	RemoveBuff(TAG(TagName));
 }
 
-void UBuffComponent::AddBuffOnWidget(FGameplayTag Tag, const FString& BuffName, FLinearColor TextColor, bool Permanent)
+void UBuffComponent::AddBuffOnWidget(FGameplayTag Tag, const FString& BuffName, FLinearColor TextColor, bool Permanent, const FText& BuffDesc, bool bShowInfinite)
 {
 	if (!Tag.IsValid()) return;
-	
+
+	// 描述兜底：未显式给时回查 BuffOnWidget 表（天气/时辰等直接调用路径，表里填了就能显示）
+	FText Desc = BuffDesc;
+	if (Desc.IsEmpty() && Owner)
+	{
+		if (UPXGameInstance* GameInstance = UPXGameplayStatics::GetGameInstance(Owner->GetWorld()))
+		{
+			if (UDataTableSubsystem* DataTableSubsystem = GameInstance->GetSubsystem<UDataTableSubsystem>())
+			{
+				const FBuffOnWidget Data = DataTableSubsystem->GetBuffOnWidgetDataByTag(Tag);
+				if (Data.Tag.IsValid())
+				{
+					Desc = Data.BuffDesc;
+				}
+			}
+		}
+	}
+
+	// 登记激活表（不依赖 BuffStateWidget 是否存在，供暂停界面等查询）
+	ActiveBuffInfos.Add(Tag, FBuffDisplayInfo(Tag, BuffName, TextColor, Permanent, Desc, bShowInfinite));
+
 	// 显示到界面
 	if (IsValid(BuffStateWidget))
 	{
@@ -273,7 +310,7 @@ void UBuffComponent::AddBuffOnWidget(FGameplayTag Tag, const FString& BuffName, 
 					RemoveBuffOnWidget(Tag, Permanent);
 				}
 			}
-			
+
 			BuffStateWidget->BuffIn(Tag, BuffName, TextColor);
 		}
 	}
@@ -283,6 +320,7 @@ void UBuffComponent::RemoveBuffOnWidget(FGameplayTag Tag, bool OnlySelf)
 {
 	if (OnlySelf)
 	{
+		ActiveBuffInfos.Remove(Tag);
 		if (IsValid(BuffStateWidget))
 		{
 			BuffStateWidget->BuffOut(Tag);
@@ -293,15 +331,90 @@ void UBuffComponent::RemoveBuffOnWidget(FGameplayTag Tag, bool OnlySelf)
 		FGameplayTagContainer TagContainer = UGameplayTagsManager::Get().RequestGameplayTagChildren(Tag);
 		TArray<FGameplayTag> Tags;
 		TagContainer.GetGameplayTagArray(Tags);
-	
+
 		for (auto& T : Tags)
 		{
+			ActiveBuffInfos.Remove(T);
 			if (IsValid(BuffStateWidget))
 			{
 				BuffStateWidget->BuffOut(T);
 			}
 		}
 	}
+}
+
+void UBuffComponent::AddBuffByTagOverrideName(FGameplayTag Tag, bool bNeedPermanent, FString OverrideName)
+{
+	if (!Tag.IsValid()) return;
+
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(Owner)
+	UPXGameInstance* GameInstance = UPXGameplayStatics::GetGameInstance(Owner->GetWorld());
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(GameInstance)
+
+	UDataTableSubsystem* DataTableSubsystem = GameInstance->GetSubsystem<UDataTableSubsystem>();
+	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(DataTableSubsystem)
+
+	const FBuffOnWidget Data = DataTableSubsystem->GetBuffOnWidgetDataByTag(Tag);
+	if (!Data.Tag.IsValid()) return;
+
+	if (bNeedPermanent && !Data.Permanent) return;
+
+	AddBuffOnWidget(Tag, OverrideName, Data.Color, Data.Permanent, Data.BuffDesc, Data.ShowInfinite);
+}
+
+TArray<FBuffDisplayInfo> UBuffComponent::GetActiveBuffInfos() const
+{
+	TArray<FBuffDisplayInfo> OutInfos;
+	OutInfos.Reserve(ActiveBuffInfos.Num());
+
+	for (const auto& Pair : ActiveBuffInfos)
+	{
+		FBuffDisplayInfo Info = Pair.Value;
+		if (!Info.bPermanent && !Info.bDisplayInfinite)
+		{
+			// 限时 BUFF 的剩余秒数从属性效果动态取（同一 Tag 可对多属性生效，取任意一份）
+			for (const auto& AttrPair : AttributeEffects)
+			{
+				if (const FAttributeEffect* Effect = AttrPair.Value.Tag2BuffEffect.Find(Pair.Key))
+				{
+					Info.InternalRemainingTime = Effect->GetRemainingTime();
+					break;
+				}
+			}
+
+			// 属性效果查不到（纯展示型）时回退查技能 CD：buff Tag(Ability.X) 的冷却标签 Ability.X.CD
+			// 由 UPXGameplayAbility::ApplyCooldown 以 SetByCaller("AbilityCD") 注入时长挂到 ASC，读活跃 GE 剩余时间即可
+			if (Info.InternalRemainingTime < 0 && CachedASC)
+			{
+				const FGameplayTag CooldownTag = FGameplayTag::RequestGameplayTag(FName(*(Pair.Key.ToString() + TEXT(".CD"))), false);
+				if (CooldownTag.IsValid())
+				{
+					const FGameplayEffectQuery Query = FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(FGameplayTagContainer(CooldownTag));
+					const TArray<TPair<float, float>> DurationAndTimeRemaining = CachedASC->GetActiveEffectsTimeRemainingAndDuration(Query);
+					if (DurationAndTimeRemaining.Num() > 0)
+					{
+						Info.InternalRemainingTime = DurationAndTimeRemaining[0].Key;
+					}
+				}
+			}
+		}
+
+		// 显示口径：永久或表标 ShowInfinite / >900s → ∞；有剩余秒数 → 1 位小数；纯展示型(取不到时长) → 留空
+		if (Info.bPermanent || Info.bDisplayInfinite || Info.InternalRemainingTime > 900)
+		{
+			Info.RemainText = FText::FromString(TEXT("∞"));
+		}
+		else if (Info.InternalRemainingTime >= 0)
+		{
+			Info.RemainText = FText::FromString(FString::Printf(TEXT("%.1fs"), Info.InternalRemainingTime));
+		}
+		else
+		{
+			Info.RemainText = FText::GetEmpty();
+		}
+		OutInfos.Add(MoveTemp(Info));
+	}
+	return OutInfos;
 }
 
 void UBuffComponent::AddBuffByTag(FGameplayTag Tag, bool bNeedPermanent)
@@ -315,18 +428,21 @@ void UBuffComponent::AddBuffByTag(FGameplayTag Tag, bool bNeedPermanent)
 	UDataTableSubsystem* DataTableSubsystem = GameInstance->GetSubsystem<UDataTableSubsystem>();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(DataTableSubsystem)
 
-	const FBuffOnWidget* Data = DataTableSubsystem->GetBuffOnWidgetDataByTag(Tag);
-	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(Data)
+	const FBuffOnWidget Data = DataTableSubsystem->GetBuffOnWidgetDataByTag(Tag);
+	if (!Data.Tag.IsValid()) return;
 
-	if (bNeedPermanent && !Data->Permanent) return;
-	
-	AddBuffOnWidget(Tag, Data->BuffName.ToString(), Data->Color, Data->Permanent);
+	if (bNeedPermanent && !Data.Permanent) return;
+
+	AddBuffOnWidget(Tag, Data.BuffName.ToString(), Data.Color, Data.Permanent, Data.BuffDesc, Data.ShowInfinite);
 }
 
 void UBuffComponent::ExpireBuff(FGameplayTag Tag)
 {
 	if (!Tag.IsValid()) return;
-	
+
+	// 同步清注册表
+	ActiveBuffInfos.Remove(Tag);
+
 	if (IsValid(BuffStateWidget))
 	{
 		BuffStateWidget->BuffExpire(Tag);
