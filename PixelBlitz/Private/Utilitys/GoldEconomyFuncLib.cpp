@@ -119,6 +119,50 @@ bool UGoldEconomyFuncLib::TrySpendGold(const UObject* WorldContext, int Amount)
 	return true;
 }
 
+EPXBuyResult UGoldEconomyFuncLib::TryBuyExtraLife(const UObject* WorldContext, int Price)
+{
+	UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(WorldContext);
+	if (!MainSave)
+	{
+		return EPXBuyResult::InvalidSave;
+	}
+
+	// 命满先判：放在扣款之前，否则「钱够但命满」会被白扣一笔
+	if (MainSave->RemLife >= MainSave->MaxLife)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 买命失败: 命已满 (%d/%d)"), MainSave->RemLife, MainSave->MaxLife);
+		return EPXBuyResult::LivesFull;
+	}
+
+	// 事务扣款：不足时 TrySpendGold 内部整笔回滚，命不变
+	if (!TrySpendGold(WorldContext, Price))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 买命失败: 金币不足 (价=%d 余额=%d)"),
+			Price, GetCarriedGold(WorldContext));
+		return EPXBuyResult::NotEnoughGold;
+	}
+
+	MainSave->RemLife++;
+	UPXSaveGameSubSystemFuncLib::SaveMainData(WorldContext);
+
+	// WorldContext 可能是对话装饰器等 UObject 而非角色：HUD 刷新按玩家 Pawn 兜底
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
+	ABasePXCharacter* Character = Cast<ABasePXCharacter>(const_cast<UObject*>(WorldContext));
+	if (!Character && World && World->GetFirstPlayerController())
+	{
+		Character = Cast<ABasePXCharacter>(World->GetFirstPlayerController()->GetPawn());
+	}
+	if (Character)
+	{
+		Character->RefreshLifeHUD();
+		Character->RefreshWalletHUD();
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 买命成功: -%d 金, 命=%d/%d, 剩余=%d"),
+		Price, MainSave->RemLife, MainSave->MaxLife, GetCarriedGold(WorldContext));
+	return EPXBuyResult::Success;
+}
+
 int UGoldEconomyFuncLib::CarryGoldFromBankAtRunStart(const UObject* WorldContext)
 {
 	UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(WorldContext);

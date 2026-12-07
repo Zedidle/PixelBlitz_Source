@@ -216,6 +216,10 @@ public:
 	// 类外（如金币替身防御技能）统一走此方法，不得直调 Widget。
 	void RefreshWalletHUD();
 
+	// HUD 生命（心）刷新公开入口：与 RefreshWalletHUD 对称——PlayerStatusWidget 是 private，
+	// 类外（如商人购买补命）不能直调 Widget，统一走此方法，内部派发可被 BP 覆写的 RefreshLife。
+	void RefreshLifeHUD();
+
 	void OnHPChanged(int32 OldValue, int32 NewValue);
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable)
 	void CheckNearDeath();

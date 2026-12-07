@@ -1927,6 +1927,15 @@ void ABasePXCharacter::RefreshWalletHUD()
 	}
 }
 
+// HUD 生命（心）刷新公开入口：与 RefreshWalletHUD 对称，供类外（商人购买补命）使用。
+void ABasePXCharacter::RefreshLifeHUD()
+{
+	if (PlayerStatusWidget)
+	{
+		PlayerStatusWidget->RefreshLife();
+	}
+}
+
 void ABasePXCharacter::OnSkillEffectBegin_Implementation()
 {
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(AbilityComponent)

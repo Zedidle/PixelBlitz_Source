@@ -20,6 +20,15 @@
  * 注意：Talent 表 Timing 列（如金币替身填「死亡时」）仅作配表语义标注，判定代码不读 FTalent。
  */
 
+UENUM(BlueprintType)
+enum class EPXBuyResult : uint8
+{
+	Success			UMETA(DisplayName = "购买成功"),
+	LivesFull		UMETA(DisplayName = "命已满"),
+	NotEnoughGold	UMETA(DisplayName = "金币不足"),
+	InvalidSave		UMETA(DisplayName = "存档无效")
+};
+
 UCLASS(Abstract)
 class PIXELBLITZ_API UGoldEconomyFuncLib : public UObject
 {
@@ -69,6 +78,12 @@ public:
 	// 随身携带量 = MainSave->RoundGoldNum + JustPickedGolds（与 HUD RefreshGoldNum 同口径）
 	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
 	static int GetCarriedGold(const UObject* WorldContext);
+
+	// 商人购买：补一条命（生命药水等）。判定顺序 = 命满 → 事务扣款 → RemLife++ → 存盘 → 刷心/钱包 HUD。
+	// 命满（RemLife >= MaxLife，默认 5）或钱包不足时全额回滚：命不变、一分未扣，由调用方按返回值挑台词。
+	// 购买规则只在这里一份，对话选项购买与将来的摊位 UI 都调它，换表现层不动规则。
+	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static EPXBuyResult TryBuyExtraLife(const UObject* WorldContext, int Price);
 
 	// 金钱盾散落：在 CenterLocation 周围随机散落金币拾取物（B_PickUpItem_Gold，须 reparent 到 C++
 	// APickupGoldCoin：拾取入账 JustPickedGolds += DeterminedGoldNum 归 C++，面额/显示/入账三者一致），
