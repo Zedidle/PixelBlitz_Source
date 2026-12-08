@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/DataTable.h"
 #include "GoldEconomyFuncLib.generated.h"
 
 /**
@@ -26,7 +27,38 @@ enum class EPXBuyResult : uint8
 	Success			UMETA(DisplayName = "购买成功"),
 	LivesFull		UMETA(DisplayName = "命已满"),
 	NotEnoughGold	UMETA(DisplayName = "金币不足"),
-	InvalidSave		UMETA(DisplayName = "存档无效")
+	InvalidSave		UMETA(DisplayName = "存档无效"),
+	InvalidGood		UMETA(DisplayName = "商品ID无效"),
+	AlreadyOwned	UMETA(DisplayName = "已拥有"),
+	EffectNotImpl	UMETA(DisplayName = "效果未实装")
+};
+
+// 通用商品表行（DT_TradeGoods）：一个 GoodID 对应一条购买规则 + 一个效果分发标识。
+// 只描述"是什么/卖多少钱/触发哪个效果"，不含效果实现——实现在代码侧按 EffectID 占位。
+USTRUCT(BlueprintType)
+struct FTradeGood : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	// 商品显示名（台词/UI 用）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeGood")
+	FText DisplayName;
+
+	// 价格（随身钱包扣款）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeGood")
+	int32 Price = 0;
+
+	// 效果分发标识：代码侧按此 switch 到具体效果占位函数（如 "ExtraLife"）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeGood")
+	FName EffectID;
+
+	// 商品是否可重复购买；false 时已拥有则拒绝（走 EPXBuyResult::AlreadyOwned）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeGood")
+	bool bRepeatable = true;
+
+	// 备注，不参与逻辑
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeGood")
+	FText Note;
 };
 
 UCLASS(Abstract)
@@ -84,6 +116,22 @@ public:
 	// 购买规则只在这里一份，对话选项购买与将来的摊位 UI 都调它，换表现层不动规则。
 	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
 	static EPXBuyResult TryBuyExtraLife(const UObject* WorldContext, int Price);
+
+	// 通用购买入口（配 MDD_TradeGood 的 GoodID 实例变量用）：按 GoodID 查 DT_TradeGoods →
+	// 读 Price/EffectID → 走统一购买规则 → 按 EffectID 分发到具体效果占位函数。
+	// 商品只增表行 + 在 ApplyTradeGoodEffect 里加一个 case，不动装饰器/对话图。
+	// 返回 Success 表示扣款与效果均完成；调用方（对话装饰器）按返回值挑台词。
+	UFUNCTION(BlueprintCallable, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static EPXBuyResult TryBuyGood(const UObject* WorldContext, FName GoodID);
+
+	// 商品是否仍可购买（供对话选项 EvaluateDecorator 过滤用，不扣款不改状态）：
+	// 查表 → 重复购买检查 → 委托各效果的 CanBuy 判定（如补命看 RemLife < MaxLife）→ 钱包余额检查。
+	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static bool CanBuyGood(const UObject* WorldContext, FName GoodID);
+
+	// 供 UI/台词读取商品展示名（查不到返回 NAME_None 对应空 FText）
+	UFUNCTION(BlueprintPure, Category = "GoldEconomy", meta = (WorldContext = "WorldContext"))
+	static FText GetTradeGoodDisplayName(const UObject* WorldContext, FName GoodID);
 
 	// 金钱盾散落：在 CenterLocation 周围随机散落金币拾取物（B_PickUpItem_Gold，须 reparent 到 C++
 	// APickupGoldCoin：拾取入账 JustPickedGolds += DeterminedGoldNum 归 C++，面额/显示/入账三者一致），

@@ -102,4 +102,8 @@ public:
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TArray<FName> RemLevels;
+
+	// 已从商人购入的一次性商品 GoodID（bRepeatable=false 的商品用它去重；可重复商品不写入）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TArray<FName> PurchasedTradeGoods;
 };
