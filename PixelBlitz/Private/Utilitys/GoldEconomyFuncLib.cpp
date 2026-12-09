@@ -180,8 +180,8 @@ namespace
 		return Table ? Table->FindRow<FTradeGood>(GoodID, TEXT("FindTradeGood")) : nullptr;
 	}
 
-	// 已拥有检查：非重复购买商品，用 MainSave->PurchasedTradeGoods 去重；
-	// 补命为可重复商品，不进入此分支，也不写这个数组。
+	// 已拥有检查：所有商品一律一次性，用 MainSave->PurchasedTradeGoods 去重；
+	// 数组随局内 MainSave 重置，下一局可重新购买。
 	bool IsGoodAlreadyOwned(const UObject* WorldContext, FName GoodID)
 	{
 		const UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(WorldContext);
@@ -197,12 +197,32 @@ namespace
 		}
 	}
 
-	// 效果分发（占位）：按 EffectID switch 到具体效果实现。
-	// 新增商品：①在 DT_TradeGoods 加行填 EffectID；②在此加一个 case 调对应实现。
-	// 约定：Can 阶段只判定不修改，Apply 阶段只改状态不再判钱（扣款已由调用方事务完成）。
-	EPXBuyResult CanApplyEffect(const UObject* WorldContext, FName EffectID)
+	// 购买后刷新 HUD：WorldContext 可能是对话装饰器等 UObject，按玩家 Pawn 兜底。
+	// 与 TryBuyExtraLife 内联的刷新逻辑一致（此处独立一份，避免改动已验证的旧路径）。
+	void RefreshTradeHUD(const UObject* WorldContext)
 	{
-		if (EffectID == FName(TEXT("ExtraLife")))
+		const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
+		ABasePXCharacter* Character = Cast<ABasePXCharacter>(const_cast<UObject*>(WorldContext));
+		if (!Character && World && World->GetFirstPlayerController())
+		{
+			Character = Cast<ABasePXCharacter>(World->GetFirstPlayerController()->GetPawn());
+		}
+		if (Character)
+		{
+			Character->RefreshLifeHUD();
+			Character->RefreshWalletHUD();
+		}
+	}
+
+	// 效果前置判定（AND 合并中的一项）：只判定不修改。
+	// None 忽略（占位）；未实装返回 EffectNotImpl，整单拒绝，杜绝"扣了钱没效果"。
+	EPXBuyResult CanApplyEffect(const UObject* WorldContext, const FTradeEffect& TradeEffect)
+	{
+		switch (TradeEffect.Effect)
+		{
+		case EPXTradeEffect::None:
+			return EPXBuyResult::Success; // 占位项忽略
+		case EPXTradeEffect::ExtraLife:
 		{
 			const UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(WorldContext);
 			if (!MainSave)
@@ -211,19 +231,37 @@ namespace
 			}
 			return MainSave->RemLife >= MainSave->MaxLife ? EPXBuyResult::LivesFull : EPXBuyResult::Success;
 		}
-		// 占位商品未实装效果：直接拒绝，杜绝"扣了钱没效果"。实装后在下面 ApplyEffect 加 case 时同步放开这里。
-		return EPXBuyResult::EffectNotImpl;
+		// TODO: 新效果在此加 case（前置判定）
+		default:
+			return EPXBuyResult::EffectNotImpl;
+		}
 	}
 
-	EPXBuyResult ApplyEffect(const UObject* WorldContext, FName EffectID, int32 Price)
+	// 效果实际生效：只改状态不扣钱（扣款由 TryBuyGood 在全部前置通过后统一事务完成）。
+	// 每个效果自行解释 FTradeEffectParam 的各字段。
+	EPXBuyResult ApplyEffect(const UObject* WorldContext, const FTradeEffect& TradeEffect)
 	{
-		if (EffectID == FName(TEXT("ExtraLife")))
+		switch (TradeEffect.Effect)
 		{
-			return UGoldEconomyFuncLib::TryBuyExtraLife(WorldContext, Price);
+		case EPXTradeEffect::None:
+			return EPXBuyResult::Success;
+		case EPXTradeEffect::ExtraLife:
+		{
+			UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(WorldContext);
+			if (!MainSave)
+			{
+				return EPXBuyResult::InvalidSave;
+			}
+			// Value = 补命数，<=0 时保底 1；clamp 到 MaxLife 防溢出
+			const int32 AddLives = FMath::Max(1, FMath::RoundToInt(TradeEffect.Param.Value));
+			MainSave->RemLife = FMath::Min(MainSave->MaxLife, MainSave->RemLife + AddLives);
+			RefreshTradeHUD(WorldContext);
+			return EPXBuyResult::Success;
 		}
-		// TODO: 其它商品效果的实际生效占位（扣款按统一流程由 TryBuyGood 完成，这里只加状态）
-		// 新增效果时：在此加 case 并在 CanApplyEffect 里同步放开可购买判定。
-		return EPXBuyResult::EffectNotImpl;
+		// TODO: 新效果在此加 case，并在 CanApplyEffect 同步加前置判定
+		default:
+			return EPXBuyResult::EffectNotImpl;
+		}
 	}
 }
 
@@ -236,15 +274,30 @@ FText UGoldEconomyFuncLib::GetTradeGoodDisplayName(const UObject* WorldContext, 
 bool UGoldEconomyFuncLib::CanBuyGood(const UObject* WorldContext, FName GoodID)
 {
 	const FTradeGood* Good = FindTradeGood(WorldContext, GoodID);
-	if (!Good || !Good->bRepeatable && IsGoodAlreadyOwned(WorldContext, GoodID))
+	if (!Good || IsGoodAlreadyOwned(WorldContext, GoodID))
 	{
 		return false;
 	}
-	if (CanApplyEffect(WorldContext, Good->EffectID) != EPXBuyResult::Success)
+	// AND 合并：所有效果前置都通过才可买（空数组视为可买，由配表约束别留空）
+	for (const FTradeEffect& Effect : Good->Effects)
 	{
-		return false;
+		if (CanApplyEffect(WorldContext, Effect) != EPXBuyResult::Success)
+		{
+			return false;
+		}
 	}
 	return GetCarriedGold(WorldContext) >= Good->Price;
+}
+
+bool UGoldEconomyFuncLib::IsTradeGoodPurchased(const UObject* WorldContext, FName GoodID)
+{
+	return IsGoodAlreadyOwned(WorldContext, GoodID);
+}
+
+int UGoldEconomyFuncLib::GetTradeGoodPrice(const UObject* WorldContext, FName GoodID)
+{
+	const FTradeGood* Good = FindTradeGood(WorldContext, GoodID);
+	return Good ? Good->Price : -1;
 }
 
 EPXBuyResult UGoldEconomyFuncLib::TryBuyGood(const UObject* WorldContext, FName GoodID)
@@ -256,20 +309,25 @@ EPXBuyResult UGoldEconomyFuncLib::TryBuyGood(const UObject* WorldContext, FName 
 		return EPXBuyResult::InvalidGood;
 	}
 
-	// 一次性商品：已拥有直接拒绝（不扣款）
-	if (!Good->bRepeatable && IsGoodAlreadyOwned(WorldContext, GoodID))
+	// 所有商品一律一次性：已拥有直接拒绝（不扣款）
+	if (IsGoodAlreadyOwned(WorldContext, GoodID))
 	{
 		return EPXBuyResult::AlreadyOwned;
 	}
 
-	// 效果前置判定（命满等）：放在扣款之前，避免白扣
-	const EPXBuyResult PreCheck = CanApplyEffect(WorldContext, Good->EffectID);
-	if (PreCheck != EPXBuyResult::Success)
+	// 阶段一：遍历所有效果做前置判定（AND）。任一失败即整单拒绝，一分不扣。
+	for (const FTradeEffect& Effect : Good->Effects)
 	{
-		return PreCheck;
+		const EPXBuyResult PreCheck = CanApplyEffect(WorldContext, Effect);
+		if (PreCheck != EPXBuyResult::Success)
+		{
+			UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] TryBuyGood: 前置不满足 (%s 效果=%d 结果=%d)"),
+				*GoodID.ToString(), (int32)Effect.Effect, (int32)PreCheck);
+			return PreCheck;
+		}
 	}
 
-	// 余额检查：与 TrySpendGold 同口径，先判后扣，失败时一分不动
+	// 阶段二：余额检查（与 TrySpendGold 同口径，先判后扣，失败时一分不动）
 	if (GetCarriedGold(WorldContext) < Good->Price)
 	{
 		UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] TryBuyGood: 金币不足 (%s 价=%d 余额=%d)"),
@@ -277,30 +335,29 @@ EPXBuyResult UGoldEconomyFuncLib::TryBuyGood(const UObject* WorldContext, FName 
 		return EPXBuyResult::NotEnoughGold;
 	}
 
-	// 效果生效：补命复用既有 TryBuyExtraLife（内部扣款+存盘+刷HUD）；
-	// 其它效果占位函数只改状态，统一由这里按 EffectID 分发，装饰器不感知商品细节。
-	const EPXBuyResult Result = ApplyEffect(WorldContext, Good->EffectID, Good->Price);
-	if (Result != EPXBuyResult::Success)
+	// 阶段三：统一扣款一次（所有效果共用这一笔，杜绝多效果重复扣款）
+	if (!TrySpendGold(WorldContext, Good->Price))
 	{
-		return Result;
+		return EPXBuyResult::NotEnoughGold;
 	}
 
-	// 非补命效果走通用扣款（补命已在 TryBuyExtraLife 内扣过，避免重复扣款）
-	if (Good->EffectID != FName(TEXT("ExtraLife")))
+	// 阶段四：逐个应用效果（只改状态，不扣钱）。前置已全通过，这里理论上不会失败；
+	// 万一失败（如效果实现变更导致），记错误日志但不回滚已扣款——避免状态错乱扩大。
+	for (const FTradeEffect& Effect : Good->Effects)
 	{
-		if (!TrySpendGold(WorldContext, Good->Price))
+		const EPXBuyResult Result = ApplyEffect(WorldContext, Effect);
+		if (Result != EPXBuyResult::Success)
 		{
-			return EPXBuyResult::NotEnoughGold;
+			UE_LOG(LogTemp, Error, TEXT("[GoldEconomy] TryBuyGood: 效果应用失败但已扣款 (%s 效果=%d 结果=%d)，请检查配置"),
+				*GoodID.ToString(), (int32)Effect.Effect, (int32)Result);
 		}
-		if (!Good->bRepeatable)
-		{
-			MarkGoodOwned(WorldContext, GoodID);
-		}
-		UPXSaveGameSubSystemFuncLib::SaveMainData(WorldContext);
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] TryBuyGood 成功: %s (-%d 金, 余额=%d)"),
-		*GoodID.ToString(), Good->Price, GetCarriedGold(WorldContext));
+	MarkGoodOwned(WorldContext, GoodID);
+	UPXSaveGameSubSystemFuncLib::SaveMainData(WorldContext);
+
+	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] TryBuyGood 成功: %s (-%d 金, %d 个效果, 余额=%d)"),
+		*GoodID.ToString(), Good->Price, Good->Effects.Num(), GetCarriedGold(WorldContext));
 	return EPXBuyResult::Success;
 }
 
