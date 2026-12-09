@@ -297,7 +297,6 @@ namespace
 			// Value = 补命数，<=0 时保底 1；clamp 到 MaxLife 防溢出
 			const int32 AddLives = FMath::Max(1, FMath::RoundToInt(TradeEffect.Param.Value));
 			MainSave->RemLife = FMath::Min(MainSave->MaxLife, MainSave->RemLife + AddLives);
-			RefreshTradeHUD(WorldContext);
 			return EPXBuyResult::Success;
 		}
 		case EPXTradeEffect::WindPotion:
@@ -421,6 +420,10 @@ EPXBuyResult UGoldEconomyFuncLib::TryBuyGood(const UObject* WorldContext, FName 
 
 	MarkGoodOwned(WorldContext, GoodID);
 	UPXSaveGameSubSystemFuncLib::SaveMainData(WorldContext);
+
+	// 统一在整单成功后刷一次 HUD（钱包 + 命）：所有效果共用此出口，避免补命在 ApplyEffect 内单独刷、
+	// 药剂漏刷的问题。RefreshWalletHUD → RefreshGoldNum/OnPickGold 更新 C++ 侧 RoundGoldNum。
+	RefreshTradeHUD(WorldContext);
 
 	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] TryBuyGood 成功: %s (-%d 金, %d 个效果, 余额=%d)"),
 		*GoodID.ToString(), Good->Price, Good->Effects.Num(), GetCarriedGold(WorldContext));
