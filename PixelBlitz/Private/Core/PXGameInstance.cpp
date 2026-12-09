@@ -29,6 +29,13 @@ bool UPXGameInstance::InHome()
 	return UGameplayStatics::GetCurrentLevelName(this).Contains(HomeLevelName.ToString());
 }
 
+void UPXGameInstance::SettleWalletToBank()
+{
+	// 主动退出（ESC 回主菜单）：随身钱包 100% 入罐，无死亡税。
+	// 走 UGoldEconomyFuncLib 统一结算，幂等——ToHome/通关/死亡那条链若已结算过（钱包清零），这里再调不会重复入账。
+	UGoldEconomyFuncLib::SettleRunGoldToBank(this, false);
+}
+
 void UPXGameInstance::ToHome()
 {
 	UPXSaveGameSubsystem* PXSG = GetSubsystem<UPXSaveGameSubsystem>();

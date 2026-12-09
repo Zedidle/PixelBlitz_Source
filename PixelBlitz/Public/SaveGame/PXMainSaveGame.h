@@ -94,7 +94,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FCharacterAttribute CharacterInheritAttribute;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)		
 	FName CurLevelName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)

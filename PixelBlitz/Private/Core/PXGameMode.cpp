@@ -12,6 +12,9 @@
 #include "Core/PXGameState.h"
 #include "Core/PXSaveGameSubsystem.h"
 #include "Core/PXSaveGameSubSystemFuncLib.h"
+#include "Interfaces/Fight_Interface.h"
+#include "SaveGame/PXMainSaveGame.h"
+#include "SaveGame/PXBasicBuildSaveGame.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -607,6 +610,54 @@ void APXGameMode::OnLevelLoaded()
 			OnLevelStarted();
 		}
 	}
+}
+
+// ---- 金币调试命令（Exec 控制台） ----
+
+void APXGameMode::AddGold(int32 Amount, const FString& Target)
+{
+	if (Amount <= 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[AddGold] 金额必须为正数，用法：AddGold 100（钱包）或 AddGold 100 bank（存钱罐）"));
+		return;
+	}
+
+	const FString T = Target.ToLower();
+	const bool bToBank = (T == TEXT("bank") || T == TEXT("save") || T == TEXT("b"));
+
+	if (bToBank)
+	{
+		// 存钱罐：只改局外总积蓄并写盘，不碰钱包、不刷 HUD（局外 UI 下次 Construct 自会重读）
+		UPXBasicBuildSaveGame* BasicSave = UPXSaveGameSubSystemFuncLib::GetBasicBuildData(this);
+		if (!BasicSave)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[AddGold] 取不到 BasicBuildData，放弃"));
+			return;
+		}
+		const int32 Before = BasicSave->RemainGoldNum;
+		BasicSave->RemainGoldNum += Amount;
+		UPXSaveGameSubSystemFuncLib::SaveBasicBuildData(this);
+		UE_LOG(LogTemp, Log, TEXT("[AddGold] 存钱罐 %d -> %d (+%d)"), Before, BasicSave->RemainGoldNum, Amount);
+		return;
+	}
+
+	// 钱包（默认）：写 RoundGoldNum（结算 SettleRunGoldToBank 会把它并入存钱罐）
+	UPXMainSaveGame* MainSave = UPXSaveGameSubSystemFuncLib::GetMainData(this);
+	if (!MainSave)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[AddGold] 取不到 MainData，放弃"));
+		return;
+	}
+	const int32 Before = MainSave->RoundGoldNum + MainSave->JustPickedGolds;
+	MainSave->RoundGoldNum += Amount;
+	UPXSaveGameSubSystemFuncLib::SaveMainData(this);
+
+	// 走与真实拾币一致的链：剑/风阶梯刷新（PickGold Timing）+ HUD 双刷新，保证加币后 UI/属性立即同步
+	if (ABasePXCharacter* Character = UPXGameplayStatics::GetPlayerCharacter(GetWorld(), 0))
+	{
+		IFight_Interface::Execute_OnPickGold(Character);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[AddGold] 随身钱包 %d -> %d (+%d)"), Before, MainSave->RoundGoldNum + MainSave->JustPickedGolds, Amount);
 }
 
 // ---- 天气×时辰组合测试工具（Exec 控制台命令） ----

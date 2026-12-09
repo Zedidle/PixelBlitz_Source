@@ -147,6 +147,15 @@ public:
 	void StabilizeCombo(const FString& WeatherInput, const FString& TimeInput);
 #pragma endregion
 
+#pragma region GoldTest
+	// ---- 金币调试命令（PIE 控制台） ----
+	// 加金币：AddGold 100（默认加随身钱包 wallet，走拾币链刷 HUD + 剑/风阶梯）；
+	//         AddGold 100 bank 加存钱罐（RemainGoldNum）。
+	// 目标可选：wallet/w（默认，RoundGoldNum）/ bank/save/b（RemainGoldNum），大小写不敏感。
+	UFUNCTION(Exec, Category = "Testing|Gold")
+	void AddGold(int32 Amount, const FString& Target = TEXT("wallet"));
+#pragma endregion
+
 	UFUNCTION()
 	void OnLevelLoaded();
 	
