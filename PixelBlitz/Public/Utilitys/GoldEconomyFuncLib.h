@@ -41,6 +41,8 @@ enum class EPXTradeEffect : uint8
 {
 	None			UMETA(DisplayName = "无（占位，忽略）"),
 	ExtraLife		UMETA(DisplayName = "补命（Value=命数）"),
+	WindPotion		UMETA(DisplayName = "风行药剂（Percent=移速加成，Value=移速固定值）"),
+	PowerPotion		UMETA(DisplayName = "力量药剂（Percent=攻击加成，Value=攻击固定值）"),
 	// TODO: 新效果在此追加（同步 CanApplyEffect / ApplyEffect）
 };
 
@@ -52,15 +54,15 @@ struct FTradeEffectParam
 {
 	GENERATED_BODY()
 
-	// 百分比通道（0.1 = +10%）；当前补命效果不用
+	// 百分比通道（0.1 = +10%）：补命不用；风行/力量药剂 = 属性加成百分比
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeEffect")
 	float Percent = 0.f;
 
-	// 固定值通道；当前语义 = 补命数（Value=1 即补一条命）
+	// 固定值通道：补命语义 = 命数（Value=1 即补一条命）；风行/力量药剂 = 属性固定加成
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeEffect")
 	float Value = 0.f;
 
-	// 持续秒数；当前补命是即时效果，不用
+	// 持续秒数：补命是即时效果不用；药剂按「本一次性永久」口径忽略此字段（填 0 即可）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeEffect")
 	float Duration = 0.f;
 };
@@ -94,7 +96,7 @@ struct FTradeGood : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeGood")
 	int32 Price = 0;
 
-	// 效果列表：一个商品可挂多个效果（当前只有补命，Param.Value 填命数）。
+	// 效果列表：一个商品可挂多个效果（补命 Value=命数；风行=Percent/Value 移速；力量=Percent/Value 攻击）。
 	// CanBuy 按 AND 合并（全部效果前置满足才可买）；Apply 整单原子（任一失败则回滚）。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TradeGood")
 	TArray<FTradeEffect> Effects;

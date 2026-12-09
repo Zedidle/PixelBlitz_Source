@@ -37,7 +37,7 @@ namespace
 		switch (Result)
 		{
 		case EPXBuyResult::LivesFull:
-			return LOCTEXT("TradeGood_Fail_LivesFull", "你命满格无需补充");
+			return LOCTEXT("TradeGood_Fail_LivesFull", "生命满格无需补充");
 		case EPXBuyResult::NotEnoughGold:
 			return LOCTEXT("TradeGood_Fail_NoGold", "钱不够");
 		default:

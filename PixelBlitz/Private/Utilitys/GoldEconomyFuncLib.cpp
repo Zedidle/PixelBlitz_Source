@@ -5,10 +5,12 @@
 
 #include "Character/BasePXCharacter.h"
 #include "Character/Components/AbilityComponent.h"
+#include "Character/Components/BuffComponent.h"
 #include "Core/PXSaveGameSubSystemFuncLib.h"
 #include "Engine/GameEngine.h"
 #include "Engine/World.h"
 #include "GameplayTagContainer.h"
+#include "GameplayTagsManager.h"
 #include "Item/PickupGoldCoin.h"
 #include "SaveGame/PXBasicBuildSaveGame.h"
 #include "SaveGame/PXMainSaveGame.h"
@@ -197,20 +199,46 @@ namespace
 		}
 	}
 
-	// 购买后刷新 HUD：WorldContext 可能是对话装饰器等 UObject，按玩家 Pawn 兜底。
-	// 与 TryBuyExtraLife 内联的刷新逻辑一致（此处独立一份，避免改动已验证的旧路径）。
+	// WorldContext 可能是对话装饰器等 UObject：先直转角色，失败再按玩家 Pawn 兜底。
+	ABasePXCharacter* ResolvePlayerCharacter(const UObject* WorldContext)
+	{
+		ABasePXCharacter* Character = Cast<ABasePXCharacter>(const_cast<UObject*>(WorldContext));
+		if (Character)
+		{
+			return Character;
+		}
+		const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
+		return (World && World->GetFirstPlayerController())
+			? Cast<ABasePXCharacter>(World->GetFirstPlayerController()->GetPawn())
+			: nullptr;
+	}
+
+	// 购买后刷新 HUD：走统一的角色解析，避免各处复制 const_cast 兜底。
 	void RefreshTradeHUD(const UObject* WorldContext)
 	{
-		const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
-		ABasePXCharacter* Character = Cast<ABasePXCharacter>(const_cast<UObject*>(WorldContext));
-		if (!Character && World && World->GetFirstPlayerController())
-		{
-			Character = Cast<ABasePXCharacter>(World->GetFirstPlayerController()->GetPawn());
-		}
-		if (Character)
+		if (ABasePXCharacter* Character = ResolvePlayerCharacter(WorldContext))
 		{
 			Character->RefreshLifeHUD();
 			Character->RefreshWalletHUD();
+		}
+	}
+
+	// 药剂效果 → 目标属性 + buff 标识 Tag（不注册 GameplayTag，仅作 BuffComponent 内部聚合 key，不显示图标）。
+	// 风行=移速、力量=攻击力；两条都是项目现成属性通道，Percent 走百分比、Value 走固定值。
+	bool ResolvePotionBuff(const FTradeEffect& TradeEffect, EPXAttribute& OutAttribute, FGameplayTag& OutTag)
+	{
+		switch (TradeEffect.Effect)
+		{
+		case EPXTradeEffect::WindPotion:
+			OutAttribute = EPXAttribute::CurSpeed;
+			OutTag = UGameplayTagsManager::Get().RequestGameplayTag(FName("Buff.Trade.WindPotion"), false);
+			return true;
+		case EPXTradeEffect::PowerPotion:
+			OutAttribute = EPXAttribute::CurAttackValue;
+			OutTag = UGameplayTagsManager::Get().RequestGameplayTag(FName("Buff.Trade.PowerPotion"), false);
+			return true;
+		default:
+			return false;
 		}
 	}
 
@@ -230,6 +258,20 @@ namespace
 				return EPXBuyResult::InvalidSave;
 			}
 			return MainSave->RemLife >= MainSave->MaxLife ? EPXBuyResult::LivesFull : EPXBuyResult::Success;
+		}
+		case EPXTradeEffect::WindPotion:
+		case EPXTradeEffect::PowerPotion:
+		{
+			// 纯数值增益、无"满值"前置；但要能拿到玩家 BuffComponent，否则扣钱也没效果。
+			// 至少要有一个非零加成字段，避免配表全 0 时白扣钱。
+			if (FMath::IsNearlyZero(TradeEffect.Param.Percent) && FMath::IsNearlyZero(TradeEffect.Param.Value))
+			{
+				return EPXBuyResult::EffectNotImpl;
+			}
+			ABasePXCharacter* Character = ResolvePlayerCharacter(WorldContext);
+			return (Character && Character->GetComponentByClass<UBuffComponent>())
+				? EPXBuyResult::Success
+				: EPXBuyResult::EffectNotImpl;
 		}
 		// TODO: 新效果在此加 case（前置判定）
 		default:
@@ -256,6 +298,30 @@ namespace
 			const int32 AddLives = FMath::Max(1, FMath::RoundToInt(TradeEffect.Param.Value));
 			MainSave->RemLife = FMath::Min(MainSave->MaxLife, MainSave->RemLife + AddLives);
 			RefreshTradeHUD(WorldContext);
+			return EPXBuyResult::Success;
+		}
+		case EPXTradeEffect::WindPotion:
+		case EPXTradeEffect::PowerPotion:
+		{
+			EPXAttribute Attribute = EPXAttribute::CurSpeed;
+			FGameplayTag BuffTag;
+			if (!ResolvePotionBuff(TradeEffect, Attribute, BuffTag))
+			{
+				return EPXBuyResult::EffectNotImpl;
+			}
+			ABasePXCharacter* Character = ResolvePlayerCharacter(WorldContext);
+			UBuffComponent* BuffComp = Character ? Character->GetComponentByClass<UBuffComponent>() : nullptr;
+			if (!BuffComp)
+			{
+				return EPXBuyResult::EffectNotImpl;
+			}
+			// bSetDirectly=false → 叠加到已有加成；9999.f = 项目约定的"永久"（一次性购买、本局有效）。
+			// 不调 AddBuffByTag：用户口径是不显示图标、不碰 BuffOnWidget/GameplayTag 注册表。
+			BuffComp->AddAttributeEffect(BuffTag, Attribute, false,
+				TradeEffect.Param.Percent, TradeEffect.Param.Value, 9999.f);
+			UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 药剂生效: 效果=%d 属性=%d 百分比=%.3f 固定=%.1f"),
+				(int32)TradeEffect.Effect, (int32)Attribute,
+				TradeEffect.Param.Percent, TradeEffect.Param.Value);
 			return EPXBuyResult::Success;
 		}
 		// TODO: 新效果在此加 case，并在 CanApplyEffect 同步加前置判定
