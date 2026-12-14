@@ -24,6 +24,9 @@ protected:
 
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TalentTipWidget", meta = (BindWidgetOptional))
+	UCommonTextBlock* TextBlock_Name;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TalentTipWidget", meta = (BindWidgetOptional))
 	UCommonTextBlock* TextBlock_Desc;
 	
 	

@@ -57,7 +57,12 @@ void UTalentSelectItemWidget::NativeConstruct()
 	}
 
 	ApplyTalentBGColor();
-
+	
+	if (Border_TalentColor)
+	{
+		Border_TalentColor->SetBrushColor(TalentColor);
+	}
+	
 	if (TextBlock_TalentName)
 	{
 		TextBlock_TalentName->SetText(TalentData.TalentName);

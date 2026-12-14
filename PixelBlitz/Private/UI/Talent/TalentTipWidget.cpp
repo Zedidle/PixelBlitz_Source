@@ -7,7 +7,6 @@ void UTalentTipWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-
 	UpdateData();
 }
 
@@ -23,6 +22,11 @@ void UTalentTipWidget::SetTalentData(const FTalent& Data)
 
 void UTalentTipWidget::UpdateData()
 {
+	if (TextBlock_Name)
+	{
+		TextBlock_Name->SetText(TalentData.TalentName);
+	}
+	
 	if (TextBlock_Desc)
 	{
 		TextBlock_Desc->SetText(TalentData.TalentDesc);

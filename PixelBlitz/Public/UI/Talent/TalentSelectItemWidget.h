@@ -6,6 +6,7 @@
 #include "GameplayTagContainer.h"
 #include "UI/Foundation/PXButtonBase.h"
 #include "PXCustomStruct.h"
+#include "Components/Border.h"
 #include "TalentSelectItemWidget.generated.h"
 
 
@@ -44,6 +45,9 @@ protected:
 
 	TWeakPtr<SButton> CachedSButton;
 
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	UBorder* Border_TalentColor;
+	
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	UCommonTextBlock* TextBlock_TalentName;
 
