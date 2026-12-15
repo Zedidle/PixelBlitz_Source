@@ -86,7 +86,7 @@ void UAbilityComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(PXCharacter);
 
-	UTimerManagerFuncLib::CancelDelay(GetWorld(), "Ability.WarmUP");
+	// 热身定时器已由 ASkill_Warmup::EndPlay 按实例键自行取消，此处不再跨对象按约定名取消（键不可靠）
 	
 	PXCharacter->OnPlayerAttackStart.RemoveDynamic(this, &ThisClass::OnAttackStart);
 }
@@ -1098,7 +1098,9 @@ void UAbilityComponent::OnSkillEffectEnd_Implementation()
 
 	// 技能结束后的 0.3s 内允许触发 SkillEndTrigger（燕返等连段技）
 	bSkillEndTriggerWindowOpen = true;
-	UTimerManagerFuncLib::SetRetriggerableDelaySafe(this, "SkillEndTriggerWindow", this,
+	// 按组件所属角色唯一化，避免多角色共用固定名导致彼此的窗口定时器被重触发取消
+	const FName SkillEndWindowTimerName = FName(GetName() + TEXT("_SkillEndTriggerWindow"));
+	UTimerManagerFuncLib::SetRetriggerableDelaySafe(this, SkillEndWindowTimerName, this,
 		[this]()
 		{
 			bSkillEndTriggerWindowOpen = false;

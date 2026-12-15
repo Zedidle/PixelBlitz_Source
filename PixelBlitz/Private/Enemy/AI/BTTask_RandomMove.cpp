@@ -22,34 +22,31 @@ UBTTask_RandomMove::UBTTask_RandomMove()
 
 EBTNodeResult::Type UBTTask_RandomMove::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
+	// 纯 C++ 同步任务：直接 return EBTNodeResult，不再调用 FinishExecute（否则双重完成）
 	const UWorld* World = GEngine->GetCurrentPlayWorld();
 	AEnemyAIController* Controller = Cast<AEnemyAIController>(AIOwner);
 	if (!World || !AIOwner || !Controller)
 	{
-		FinishExecute(false);
 		return EBTNodeResult::Failed;
 	}
-	
+
 	ABaseEnemy* SelfEnemyPawn = AIOwner->GetPawn<ABaseEnemy>();
 	if (!SelfEnemyPawn ||
 		!SelfEnemyPawn->Implements<UFight_Interface>() ||
 		!IFight_Interface::Execute_IsAlive(SelfEnemyPawn) ||
 		!SelfEnemyPawn->Implements<UEnemyAI_Interface>())
 	{
-		FinishExecute(false);
 		return EBTNodeResult::Failed;
 	}
 
 	if (!IEnemyAI_Interface::Execute_CanMove(SelfEnemyPawn))
 	{
-		FinishExecute(true);
 		return EBTNodeResult::Failed;
 	}
 
 	UEnemyAIComponent* EnemyAIComponent = SelfEnemyPawn->GetComponentByClass<UEnemyAIComponent>();
 	if (!EnemyAIComponent)
 	{
-		FinishExecute(false);
 		return EBTNodeResult::Failed;
 	}
 
@@ -90,21 +87,18 @@ EBTNodeResult::Type UBTTask_RandomMove::ExecuteTask(UBehaviorTreeComponent& Owne
 	if (bTraceWallHit)
 	{
 		bMoveSucceeded = false;
-		FinishExecute(false);
 		return EBTNodeResult::Failed;
 	}
-	
+
 	if (!USpaceFuncLib::CheckCliffProcess( SelfEnemyPawn->GetActorLocation(), CurTargetLocation, CheckCliffHeight, CliffCheckRate, MinDirSwitchDistance))
 	{
 		Controller->SimpleMoveToLocation(CurTargetLocation);
 
 		bMoveSucceeded = true;
-		FinishExecute(true);
 		return EBTNodeResult::Succeeded;
 	}
 
 	bMoveSucceeded = false;
-	FinishExecute(false);
 	return EBTNodeResult::Failed;
 }
 

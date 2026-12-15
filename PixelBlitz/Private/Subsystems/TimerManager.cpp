@@ -20,9 +20,17 @@ void UTimerManager::Deinitialize()
 		{
 			TimerManager.ClearTimer(Pair.Value);
 		}
+		// 匿名延迟（无 TimerName 版本）的句柄也要随 World 一起清理
+		for (FTimerHandle& Handle : AnonymousDelayHandles)
+		{
+			TimerManager.ClearTimer(Handle);
+		}
 	}
 	ActiveTimers.Empty();
-    
+	RemLoopTimes.Empty();
+	AnonymousDelayHandles.Empty();
+	AnonymousDelaySerial = 0;
+
 	Super::Deinitialize();
 }
 
@@ -52,13 +60,30 @@ void UTimerManager::SetDelay(TFunction<void()>&& Callback, float DelayDuration)
 	);
 	FTimerHandle Handle;
 	World->GetTimerManager().SetTimer(Handle, Delegate, DelayDuration, false);
+	// 记录句柄，供 Deinitialize 随 World 统一清理
+	AnonymousDelayHandles.Add(Handle);
 }
 
 void UTimerManager::SetDelayLoop(const FName& TimerName, TFunction<void()>&& Callback, float InRate, float SustainTime, int LoopTimes)
 {
 	UWorld* World = GetWorld();
 	if (!World) return;
-	
+
+	// LoopTimes 防护： <=0 时直接不启动循环定时器，避免 --RemLoopTimes 从 0/负数递减永远到不了 0 而无限循环刷 Actor
+	if (LoopTimes <= 0 && LoopTimes != -1)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[TimerManager::SetDelayLoop] 非法 LoopTimes=%d (Timer=%s)，仅 -1 表示无限循环，其余须 >0；已跳过"), LoopTimes, *TimerName.ToString());
+		CancelDelay(TimerName);
+		return;
+	}
+	// InRate 防护：<=0 会导致 FTimerManager 以每帧频率触发
+	if (InRate <= 0.0f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[TimerManager::SetDelayLoop] 非法 InRate=%.3f (Timer=%s)，已跳过"), InRate, *TimerName.ToString());
+		CancelDelay(TimerName);
+		return;
+	}
+
 	CancelDelay(TimerName);
 	
 	FTimerDelegate Delegate;
@@ -68,9 +93,10 @@ void UTimerManager::SetDelayLoop(const FName& TimerName, TFunction<void()>&& Cal
 			if (!WeakThis.IsValid()) return;
 			Callback();
 
-			if (WeakThis->RemLoopTimes.Contains(TimerName))
+			// -1 表示无限循环，不倒数；正数递减到 <=0 时收口（用 <= 防止被外部改动越过 0 后永不停止）
+			if (int* Remaining = WeakThis->RemLoopTimes.Find(TimerName))
 			{
-				if (--WeakThis->RemLoopTimes[TimerName] == 0)
+				if (*Remaining > 0 && --(*Remaining) <= 0)
 				{
 					WeakThis->CancelDelay(TimerName);
 				}
@@ -138,6 +164,8 @@ void UTimerManager::CancelDelay(FName TimerName)
 		}
 		ActiveTimers.Remove(TimerName);
 	}
+	// 同步清理循环计数，避免 RemLoopTimes 单调增长（匿名 FGuid 名定时器尤其明显）
+	RemLoopTimes.Remove(TimerName);
 }
 
 bool UTimerManager::HasTimer(FName TimerName)

@@ -22,31 +22,34 @@ UBTTask_EnemyMoveToActionLocation::UBTTask_EnemyMoveToActionLocation()
 
 EBTNodeResult::Type UBTTask_EnemyMoveToActionLocation::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
+	// 纯 C++ 同步任务：直接 return EBTNodeResult，不再调用 FinishExecute（否则双重完成）
+	// AIOwner 在异常 BT 上下文可能为空，先校验
+	if (!AIOwner)
+	{
+		return EBTNodeResult::Failed;
+	}
+
 	UBlackboardComponent* BlackboardComponent = OwnerComp.GetBlackboardComponent();
 	if (!BlackboardComponent)
 	{
-		FinishExecute(false);
 		return EBTNodeResult::Failed;
 	}
 
 	if (BlackboardComponent->GetValueAsBool(FName("bInAttackState")))
 	{
-		FinishExecute(false);
 		return EBTNodeResult::Failed;
 	}
-	
+
 
 	APawn* PlayerPawn = Cast<APawn>(BlackboardComponent->GetValueAsObject(FName("PlayerPawn")));
 	if (!PlayerPawn)
 	{
-		FinishExecute(false);
 		return EBTNodeResult::Failed;
 	}
 
 	ABaseEnemy* SelfEnemyPawn = AIOwner->GetPawn<ABaseEnemy>();
 	if (!SelfEnemyPawn || !SelfEnemyPawn->Implements<UEnemyAI_Interface>() || SelfEnemyPawn->IsActionMoving())
 	{
-		FinishAbort();
 		return EBTNodeResult::Failed;
 	}
 
@@ -54,19 +57,16 @@ EBTNodeResult::Type UBTTask_EnemyMoveToActionLocation::ExecuteTask(UBehaviorTree
 	AEnemyAIController* EnemyAIController = Cast<AEnemyAIController>(AIOwner);
 	if (!EnemyAIComponent || !EnemyAIController)
 	{
-		FinishAbort();
 		return EBTNodeResult::Failed;
 	}
 
 	if (!IEnemyAI_Interface::Execute_CanMove(SelfEnemyPawn))
 	{
-		FinishExecute(true);
 		return EBTNodeResult::Failed;
 	}
-	
+
 	if (IEnemyAI_Interface::Execute_Dash(SelfEnemyPawn))
 	{
-		FinishExecute(true);
 		return EBTNodeResult::Failed;
 	}
 
@@ -126,11 +126,9 @@ EBTNodeResult::Type UBTTask_EnemyMoveToActionLocation::ExecuteTask(UBehaviorTree
 				SelfEnemyPawn->TryJumpToOtherPlatform(SelfEnemyPawnLocation, JumpPoint);
 			}
 			
-			FinishExecute(true);
-			return EBTNodeResult::InProgress;
+			return EBTNodeResult::Succeeded;
 		}
 
-		FinishExecute(false);
 		return EBTNodeResult::Failed;
 	}
 	else
@@ -172,8 +170,7 @@ EBTNodeResult::Type UBTTask_EnemyMoveToActionLocation::ExecuteTask(UBehaviorTree
 		}
 
 		EnemyAIController->SimpleMoveToLocation(TargetLocation);
-		FinishExecute(true);
-		return EBTNodeResult::InProgress;
+		return EBTNodeResult::Succeeded;
 	}
 }
 

@@ -148,18 +148,24 @@ bool USpaceFuncLib::CheckCliff(const FVector& StartLocation, const float CliffHe
 
 bool USpaceFuncLib::CheckCliffProcess(const FVector& StartLocation, const FVector& EndLocation, float CliffHeight, float CheckRate, float MinDirSwitchDistance)
 {
+	// CheckRate 是 BlueprintCallable 可外部传入：>=1 时 CurDistance 不收敛会死循环卡死线程，钳制到 (0,1)
+	const float SafeCheckRate = FMath::Clamp(CheckRate, KINDA_SMALL_NUMBER, 1.f - KINDA_SMALL_NUMBER);
 	float LerpPercent = 1.0f;
 	float CurDistance = (EndLocation - StartLocation).Size2D();
 	FVector DistanceVector = EndLocation - StartLocation;
-	
-	while ( CurDistance > MinDirSwitchDistance )
+
+	// 迭代上限兜底，防止浮点异常导致不收敛
+	constexpr int32 MaxIterations = 512;
+	int32 IterationCount = 0;
+	while (CurDistance > MinDirSwitchDistance && IterationCount < MaxIterations)
 	{
+		++IterationCount;
 		if (CheckCliff(StartLocation + DistanceVector * LerpPercent, CliffHeight))
 		{
 			return true;
 		}
-		LerpPercent *= CheckRate;
-		CurDistance *= CheckRate;
+		LerpPercent *= SafeCheckRate;
+		CurDistance *= SafeCheckRate;
 	}
 	return false;
 }

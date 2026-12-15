@@ -130,6 +130,11 @@ FVector UEnemyAIComponent::GetMoveDotDirRandLocation(FVector NewTargetLocation, 
 {
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN_VAL(OwningEnemy, FVector::ZeroVector);
 
+	// 防死循环/除零：DotDirPerRotate<=0 时循环条件恒成立，MaxRotateValue=0 时下方除法除零。
+	// 二者均为可编辑配置，入口处钳制为正值。
+	DotDirPerRotate = FMath::Max(DotDirPerRotate, 1.f);
+	MaxRotateValue = FMath::Max(MaxRotateValue, DotDirPerRotate);
+
 	// 不同步高度，可能可以实现跨阶梯
 	// NewTargetLocation.Z = OwnerLocation.Z;
 
@@ -162,7 +167,9 @@ FVector UEnemyAIComponent::GetMoveDotDirRandLocation(FVector NewTargetLocation, 
 	float blockR = 0; // 阻挡因子
 	
 	int n = -1;
-	while (DotDirPerRotate * n <= MaxRotateValue)
+	// 迭代上限兜底：即使配置异常也不会死循环卡死 AI 线程
+	const int32 MaxRotations = FMath::Clamp(FMath::CeilToInt(MaxRotateValue / DotDirPerRotate) + 2, 2, 360);
+	while (DotDirPerRotate * n <= MaxRotateValue && n < MaxRotations)
 	{
 		n++;
 

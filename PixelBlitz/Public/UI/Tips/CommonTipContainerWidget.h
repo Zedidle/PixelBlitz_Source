@@ -15,7 +15,7 @@ class PIXELBLITZ_API UCommonTipContainerWidget : public UCommonActivatableWidget
 {
 	GENERATED_BODY()
 
-	float CurEndTime;
+	float CurEndTime = 0.f;
 	
 public:
 	virtual void NativeConstruct() override;

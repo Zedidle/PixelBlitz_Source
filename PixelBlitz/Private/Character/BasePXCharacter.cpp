@@ -661,7 +661,7 @@ void ABasePXCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
 
-	UTimerManagerFuncLib::CancelDelay(this, "ABasePXCharacter::SetScale");
+	UTimerManagerFuncLib::CancelDelay(this, FName(GetName() + TEXT("_SetScale")));
 	
 	OnPlayerAttackStart.RemoveAll(this);
 	OnPlayerDie.RemoveAll(this);
@@ -2075,7 +2075,9 @@ void ABasePXCharacter::StartAttackHoldAccumulate()
 	bAttackFullyCharged = false;
 	AttackHoldElapsed = 0.f;
 
-	UTimerManagerFuncLib::SetDelayLoopSafe(this, TEXT("PXAttackHold"),
+	// 定时器名按角色实例唯一化：TimerManager 是 WorldSubsystem、仅按 FName 建键，固定名会让同世界多个角色互相取消
+	const FName AttackHoldTimerName = FName(GetName() + TEXT("_PXAttackHold"));
+	UTimerManagerFuncLib::SetDelayLoopSafe(this, AttackHoldTimerName,
 		this, &ABasePXCharacter::TickAttackHold, AttackHoldTickRate);
 }
 
@@ -2149,7 +2151,7 @@ void ABasePXCharacter::CancelAttackHold(const bool bConsume)
 	// 记录清理前是否真的处于蓄力相关状态：避免每次按下都触发一次"取消"通知
 	const bool bHadChargeState = bAttackHolding || bAttackHoldAccumulating;
 
-	UTimerManagerFuncLib::CancelDelay(this, TEXT("PXAttackHold"));
+	UTimerManagerFuncLib::CancelDelay(this, FName(GetName() + TEXT("_PXAttackHold")));
 	bAttackHoldAccumulating = false;
 	bAttackFullyCharged = false;
 	AttackHoldElapsed = 0.f;
@@ -2224,7 +2226,8 @@ void ABasePXCharacter::SetScale(const float targetValue)
 {
 	ScaleLerpValue = 0;
 
-	UTimerManagerFuncLib::SetDelayLoop(this, "ABasePXCharacter::SetScale", [WeakThis = TWeakObjectPtr(this), targetValue]
+	const FName ScaleTimerName = FName(GetName() + TEXT("_SetScale"));
+	UTimerManagerFuncLib::SetDelayLoop(this, ScaleTimerName, [WeakThis = TWeakObjectPtr(this), targetValue, ScaleTimerName]
 	{
 		if (!WeakThis.IsValid()) return;
 
@@ -2234,7 +2237,7 @@ void ABasePXCharacter::SetScale(const float targetValue)
 		{
 			WeakThis->ScaleCurValue = targetValue;
 			WeakThis->SetActorScale3D(WeakThis->InitScale * WeakThis->ScaleCurValue);
-			UTimerManagerFuncLib::CancelDelay(WeakThis.Get(), "ABasePXCharacter::SetScale");
+			UTimerManagerFuncLib::CancelDelay(WeakThis.Get(), ScaleTimerName);
 		}
 	}, 0.02f);
 }
@@ -2373,13 +2376,14 @@ void ABasePXCharacter::TryToJump()
 		return;
 	}
 	
-	UTimerManagerFuncLib::SetDelayLoop(GetWorld(),"TryToJump",[WeakThis = TWeakObjectPtr(this)]
+	const FName JumpTimerName = FName(GetName() + TEXT("_TryToJump"));
+	UTimerManagerFuncLib::SetDelayLoop(GetWorld(), JumpTimerName, [WeakThis = TWeakObjectPtr(this), JumpTimerName]
 	{
 		if (!WeakThis.IsValid()) return;
 		if (WeakThis->SelfCanJump())
 		{
 			WeakThis->JumpStart();
-			UTimerManagerFuncLib::CancelDelay(WeakThis->GetWorld(),"TryToJump");
+			UTimerManagerFuncLib::CancelDelay(WeakThis->GetWorld(), JumpTimerName);
 		}
 	}, 0.01f, 0.15f);
 }

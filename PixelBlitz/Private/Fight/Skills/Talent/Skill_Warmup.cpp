@@ -28,8 +28,20 @@ void ASkill_Warmup::BeginPlay()
 		OwnerPreLocation = GetOwner()->GetActorLocation();
 	}
 
-	UTimerManagerFuncLib::SetDelayLoopSafe(GetWorld(), "Ability.WarmUP",
+	// 定时器名按本实例唯一化，避免多角色/多个热身技能互相取消；用自身名而非 Owner（Owner 在 BeginPlay 可能尚未赋值）
+	WarmUpTimerName = FName(GetName() + TEXT("_Ability.WarmUP"));
+	UTimerManagerFuncLib::SetDelayLoopSafe(GetWorld(), WarmUpTimerName,
 	this, &ThisClass::MoveWarmingUP, 0.2);
+}
+
+void ASkill_Warmup::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// 自身清理定时器，不依赖外部（AbilityComponent）按约定名取消，键一定匹配
+	if (!WarmUpTimerName.IsNone())
+	{
+		UTimerManagerFuncLib::CancelDelay(GetWorld(), WarmUpTimerName);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 // Called every frame

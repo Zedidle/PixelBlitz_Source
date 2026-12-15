@@ -176,7 +176,9 @@ FName UPXGameInstance::GetCurLevelName(bool Continue)
 		const FString s1 = UKismetStringLibrary::GetSubstring(MainSaveGame->RemLevels[1].ToString(), 1, 1);
 		float v1 = FCString::Atod(*s1);
 
-		float r = v0 / (v0 + v1);
+		// 行名第 2 位非数字时 v0/v1 为 0，分母为 0 会得到 NaN 使 FRand()>NaN 恒 false、总选第二项；回退等权重
+		const float Denominator = v0 + v1;
+		const float r = Denominator > 0.f ? v0 / Denominator : 0.5f;
 		if (FMath::FRand() > r)
 		{
 			MainSaveGame->CurLevelName = MainSaveGame->RemLevels[0];

@@ -541,8 +541,12 @@ int UGoldEconomyFuncLib::ScatterGoldPickups(const UObject* WorldContext, int Tot
 	int Remaining = TotalGold;
 	int SpawnedGold = 0;
 	int NumCoins = 0;
-	while (Remaining > 0)
+	// 防御：生成持续失败或余量异常时必须退出，避免 Remaining 不减导致死循环卡死游戏线程
+	const int32 MaxIterations = FMath::Max(TotalGold, 0) + 32;
+	int32 IterationCount = 0;
+	while (Remaining > 0 && IterationCount < MaxIterations)
 	{
+		++IterationCount;
 		const int CoinValue = FMath::Min(FMath::RandRange(RollMin, RollMax), Remaining);
 		// 玩家脚下随机圆环散开；物品自带上抛弹跳物理（SetVelocityOnSpawn）与落地贴地（Tick 模拟）
 		const float Angle = FMath::FRandRange(0.f, UE_DOUBLE_PI);
@@ -568,6 +572,10 @@ int UGoldEconomyFuncLib::ScatterGoldPickups(const UObject* WorldContext, int Tot
 		++NumCoins;
 	}
 
+	if (Remaining > 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[GoldEconomy] 金钱盾散落提前终止（生成失败/迭代上限）: 总额=%d 未撒=%d 枚数=%d"), TotalGold, Remaining, NumCoins);
+	}
 	UE_LOG(LogTemp, Log, TEXT("[GoldEconomy] 金钱盾散落: 总额=%d 实撒=%d 枚数=%d"), TotalGold, SpawnedGold, NumCoins);
 	return SpawnedGold;
 }

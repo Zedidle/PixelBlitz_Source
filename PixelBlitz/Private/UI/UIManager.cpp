@@ -155,6 +155,12 @@ bool UUIManager::OpenUI(const FName UIType)
 	{
 		InitRoot();
 	}
+	// InitRoot 内部可能失败（无 World / 配置缺失 / Cast 失败），必须重新校验后再解引用
+	if (!Root.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[UIManager::OpenUI] UIRoot 初始化失败，无法打开 UI: %s"), *UIType.ToString());
+		return false;
+	}
 
 	const auto& BPWidget = Root->PushWidgetToLayerStack(ConfigDataPtr->LayerTag, UIBPClass);
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN_VAL(BPWidget, false)
@@ -313,7 +319,14 @@ void UUIManager::InitRoot()
 		APlayerController* RootOwningPC = UGameplayStatics::GetPlayerController(World, 0);
 		if (const auto& UIRoot = UWidgetBlueprintLibrary::Create(World, ConfigData.UI_WidgetClass, RootOwningPC))
 		{
-			Root = Cast<UPXUIRoot>(UIRoot);
+			UPXUIRoot* NewRoot = Cast<UPXUIRoot>(UIRoot);
+			// 配置的 UIRoot 蓝图类可能不是 UPXUIRoot 派生，Cast 会失败，必须判空后再操作
+			if (!IsValid(NewRoot))
+			{
+				UE_LOG(LogTemp, Error, TEXT("[UIManager::InitRoot] 配置的 UIRoot 非 UPXUIRoot 类型: %s"), *GetNameSafe(ConfigData.UI_WidgetClass));
+				return;
+			}
+			Root = NewRoot;
 			if (!Root.Get()->IsInViewport())
 			{
 				Root.Get()->AddToViewport(100);

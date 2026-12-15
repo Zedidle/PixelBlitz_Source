@@ -42,7 +42,9 @@ void UCommonTipContainerWidget::AddTip(const FString& Content, float Time)
 	NewCommonTipWidget->SetContent(Content, Time);
 	ScrollBox_Tips->AddChild(NewCommonTipWidget);
 
-	while(CacheTipQueue.Num() >= MaxShowCommonTip)
+	// MaxShowCommonTip 为 EditDefaultsOnly，若被配成 <=0 则 while 恒真且队列空时 RemoveTip 无效 -> 死循环；钳制下限为 1
+	const int32 EffectiveMaxTip = FMath::Max(1, MaxShowCommonTip);
+	while (CacheTipQueue.Num() >= EffectiveMaxTip && CacheTipQueue.Num() > 0)
 	{
 		RemoveTip();
 	}

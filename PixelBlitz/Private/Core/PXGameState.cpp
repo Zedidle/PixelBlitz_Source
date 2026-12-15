@@ -253,16 +253,40 @@ void APXGameState::ToNextLevel()
 	
 	UPXGameInstance* GameInstance = GetGameInstance<UPXGameInstance>();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(GameInstance);
-	
-	const FName NextLevelName = GameInstance->GetCurLevelName_Simple(true);
 
-	// 时间记录
+	// K9：先校验 GameMode / 存档 / 下一关有效，再提交存档推进。
+	// 原实现先调 GetCurLevelName_Simple(true)（会 RemoveAt(0) 且 CurLevel++），
+	// 之后才检查 GameMode，校验失败时进度已消费但关卡未加载 → 玩家卡关。
+	APXGameMode* GM = UPXGameplayStatics::GetGameMode(World);
+	if (!GM)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[ToNextLevel] GameMode 无效，取消推进（存档未消费）"));
+		return;
+	}
+
 	UPXSaveGameSubsystem* SaveGameSubsystem = GameInstance->GetSubsystem<UPXSaveGameSubsystem>();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(SaveGameSubsystem);
 
 	UPXMainSaveGame* MainSaveGame = SaveGameSubsystem->GetMainData();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(MainSaveGame);
 
+	// GetCurLevelName_Simple(true) 会先 RemoveAt(0) 再取新的 [0]，故至少需要 2 项才有有效下一关
+	const bool bHasNextLevel = MainSaveGame->RemLevels.Num() >= 2;
+	if (!bHasNextLevel)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ToNextLevel] 无有效下一关，取消推进（存档未消费，RemLevels=%d）"), MainSaveGame->RemLevels.Num());
+		return;
+	}
+
+	// 校验全部通过，提交存档推进：消费当前关、递增 CurLevel 并取得下一关名
+	const FName NextLevelName = GameInstance->GetCurLevelName_Simple(true);
+	if (NextLevelName.IsNone())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[ToNextLevel] 下一关名为 None，推进已消费但不加载"));
+		return;
+	}
+
+	// 时间记录
 	float PreviousUsedTime = 0.0f;
 	for (float Result : MainSaveGame->Results)
 	{
@@ -274,13 +298,7 @@ void APXGameState::ToNextLevel()
 	DealUI();
 	DealStatics();
 
-	if (APXGameMode* GM = UPXGameplayStatics::GetGameMode(World))
-	{
-		if (!NextLevelName.IsNone())
-		{
-			GM->LoadLevel(NextLevelName, GetNewLevelInitLocation(), true);
-		}
-	}
+	GM->LoadLevel(NextLevelName, GetNewLevelInitLocation(), true);
 }
 
 FVector APXGameState::GetNewLevelInitLocation()

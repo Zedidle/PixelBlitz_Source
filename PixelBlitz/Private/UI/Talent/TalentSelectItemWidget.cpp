@@ -23,8 +23,12 @@ namespace
 			return;
 		}
 
-		// GetChildren() 为非 const 接口，此处仅做只读遍历
+		// GetChildren() 为非 const 接口，且对叶子控件（SImage/STextBlock 等）返回 nullptr，必须先判空
 		const FChildren* Children = ConstCastSharedRef<SWidget>(InWidget)->GetChildren();
+		if (!Children)
+		{
+			return;
+		}
 		for (int32 i = 0; i < Children->Num(); ++i)
 		{
 			FindInternalSButton(Children->GetChildAt(i), Out);

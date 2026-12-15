@@ -10,16 +10,16 @@
 
 EBTNodeResult::Type UBTTask_EnemyAction::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
+	// 纯 C++ 同步任务：直接 return EBTNodeResult 即可，禁止调用 FinishExecute/FinishAbort
+	// （FinishExecute 会 FinishLatentTask 结束任务，再叠加 return 造成双重完成；Super::ExecuteTask 在无 BP 实现时返回 Failed 覆盖成功）
 	if (!AIOwner || !AIOwner->GetPawn())
 	{
-		FinishAbort();
 		return EBTNodeResult::Failed;
 	}
 
 	APawn* Pawn = AIOwner->GetPawn();
 	if (!Pawn || !Pawn->Implements<UEnemyAI_Interface>())
 	{
-		FinishAbort();
 		return EBTNodeResult::Failed;
 	}
 
@@ -29,7 +29,6 @@ EBTNodeResult::Type UBTTask_EnemyAction::ExecuteTask(UBehaviorTreeComponent& Own
 		AActor* Player = EnemyAIComponent->PXCharacter.Get();
 		if (!IsValid(Player))
 		{
-			FinishAbort();
 			return EBTNodeResult::Failed;
 		}
 		float distance = (Player->GetActorLocation() - Pawn->GetActorLocation()).Size2D();
@@ -111,12 +110,8 @@ EBTNodeResult::Type UBTTask_EnemyAction::ExecuteTask(UBehaviorTreeComponent& Own
 			IEnemyAI_Interface::Execute_ActionAtPlayerSouthRemote(Pawn, distance);
 		}
 		
-		FinishExecute(true);
-	}
-	else
-	{
-		FinishExecute(false);
+		return EBTNodeResult::Succeeded;
 	}
 
-	return Super::ExecuteTask(OwnerComp, NodeMemory);
+	return EBTNodeResult::Failed;
 }

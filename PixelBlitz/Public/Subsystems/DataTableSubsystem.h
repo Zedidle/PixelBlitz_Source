@@ -149,19 +149,15 @@ template <class T>
 T UDataTableSubsystem::FindRow(UDataTable* DataTable, FName RowName, const TCHAR* ContextString,
 	bool bWarnIfRowMissing) const
 {
-	void* RowPtr = DataTable->FindRowUnchecked(RowName);
-	if(RowPtr)
+	// 用引擎安全接口 UDataTable::FindRow<T>：内部校验 RowStruct == T::StaticStruct() 后再取行，
+	// 避免 FindRowUnchecked + CopyScriptStruct 在配错表/结构不一致时按错误大小拷贝导致栈溢出/内存破坏
+	if (!IsValid(DataTable))
 	{
-		const UScriptStruct* RowStruct = DataTable->GetRowStruct();
-		if(RowStruct)
-		{
-			T Info;
-			if(RowStruct)
-			{
-				RowStruct->CopyScriptStruct(&Info, RowPtr);
-			}
-			return  Info;
-		}
+		return T();
+	}
+	if (const T* Row = DataTable->FindRow<T>(RowName, ContextString, bWarnIfRowMissing))
+	{
+		return *Row;
 	}
 	return T();
 }
@@ -169,19 +165,29 @@ T UDataTableSubsystem::FindRow(UDataTable* DataTable, FName RowName, const TCHAR
 template <class T>
 TArray<T> UDataTableSubsystem::GetRowMap(UDataTable* DataTable) const
 {
-	TMap<FName, uint8* > rows = DataTable->GetRowMap();
 	TArray<T> Result;
-	for (auto it : rows)
+	if (!IsValid(DataTable))
 	{
-		FString RowName = (it.Key).ToString();
- 
-		const UScriptStruct* RowStruct = DataTable->GetRowStruct();
-		T Info;
-		if(RowStruct)
+		return Result;
+	}
+
+	// 安全校验：表的行结构必须是 T，否则跳过整表，避免 CopyScriptStruct 按错误结构大小拷贝造成内存破坏
+	const UScriptStruct* RowStruct = DataTable->GetRowStruct();
+	if (RowStruct != T::StaticStruct())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[GetRowMap] 行结构不匹配: 表=%s 期望=%s 实际=%s"),
+			*DataTable->GetName(), *T::StaticStruct()->GetName(), *GetNameSafe(RowStruct));
+		return Result;
+	}
+
+	const TMap<FName, uint8*>& Rows = DataTable->GetRowMap();
+	Result.Reserve(Rows.Num());
+	for (const TPair<FName, uint8*>& Pair : Rows)
+	{
+		if (Pair.Value)
 		{
-			RowStruct->CopyScriptStruct(&Info, it.Value);
+			Result.Add(*reinterpret_cast<const T*>(Pair.Value));
 		}
-		Result.Add(Info);
 	}
 	return Result;
 }

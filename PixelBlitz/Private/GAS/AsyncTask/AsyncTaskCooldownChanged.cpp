@@ -62,8 +62,9 @@ void UAsyncTaskCooldownChanged::OnActiveGameplayEffectAddedCallback(UAbilitySyst
 		{
 			float TimeRemaining = 0.0f;
 			float Duration = 0.0f;
-			// Expecting cooldown tag to always be first tag
-			FGameplayTagContainer CooldownTagContainer(GrantedTags.GetByIndex(0));
+			// 用本轮匹配到的 CooldownTag 构造容器，避免 GrantedTags 为空时 GetByIndex(0) 越界
+			// （匹配可能来自 AssetTags；即便非空也不应假定 CD Tag 恒在 index 0）
+			FGameplayTagContainer CooldownTagContainer(CooldownTag);
 			GetCooldownRemainingForTag(CooldownTagContainer, TimeRemaining, Duration);
 
 			if (ASC->GetOwnerRole() == ROLE_Authority)

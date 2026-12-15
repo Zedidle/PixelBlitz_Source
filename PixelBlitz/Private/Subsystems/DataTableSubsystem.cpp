@@ -67,6 +67,11 @@ void UDataTableSubsystem::LoadAbilityData()
 		for (auto& Row : Rownames)
 		{
 			FAbility* Data = DataTable->FindRow<FAbility>(Row, "LoadAbilityData");
+			if (!Data)
+			{
+				UE_LOG(LogTemp, Error, TEXT("[LoadAbilityData] 行解析失败: %s.%s"), *DataTable->GetName(), *Row.ToString());
+				continue;
+			}
 			if (!AbilityData.Contains(Data->AbilityTag))
 			{
 				AbilityData.Add(Data->AbilityTag, *Data);
@@ -100,6 +105,11 @@ void UDataTableSubsystem::LoadTalentData()
 	for (auto& Row : Rownames)
 	{
 		FTalent* Data = DataTable->FindRow<FTalent>(Row, "LoadTalentData");
+		if (!Data)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[LoadTalentData] 行解析失败: %s.%s"), *DataTable->GetName(), *Row.ToString());
+			continue;
+		}
 		TalentData.Add(Data->TalentTag, *Data);
 	}
 }
@@ -123,6 +133,11 @@ void UDataTableSubsystem::LoadSummonedData()
 	for (auto& Row : Rownames)
 	{
 		FSummoned* Data = DataTable->FindRow<FSummoned>(Row, "LoadSummonedData");
+		if (!Data)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[LoadSummonedData] 行解析失败: %s.%s"), *DataTable->GetName(), *Row.ToString());
+			continue;
+		}
 		SummonedData.Add(Data->SummonedID, *Data);
 	}
 }
@@ -147,6 +162,11 @@ void UDataTableSubsystem::LoadWeaponData()
 	for (auto& Row : Rownames)
 	{
 		FWeaponData* Data = DataTable->FindRow<FWeaponData>(Row, "LoadWeaponData");
+		if (!Data)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[LoadWeaponData] 行解析失败: %s.%s"), *DataTable->GetName(), *Row.ToString());
+			continue;
+		}
 		WeaponData.Add(Data->WeaponTag, *Data);
 	}
 }
@@ -305,6 +325,11 @@ void UDataTableSubsystem::LoadLevelSeriesData()
 		for (auto& Row : Rownames)
 		{
 			FLevelSeriesData* Data = DataTable->FindRow<FLevelSeriesData>(Row, "LoadLevelSeriesData");
+			if (!Data)
+			{
+				UE_LOG(LogTemp, Error, TEXT("[LoadLevelSeriesData] 行解析失败: %s.%s"), *DataTable->GetName(), *Row.ToString());
+				continue;
+			}
 			LevelSeriesData.Add(Data->LevelSeriesID, *Data);
 		}
 	}
@@ -330,6 +355,11 @@ void UDataTableSubsystem::LoadDropTableData()
 	for (auto& Row : Rownames)
 	{
 		FDrop* Data = DataTable->FindRow<FDrop>(Row, "LoadDropTableData");
+		if (!Data)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[LoadDropTableData] 行解析失败: %s.%s"), *DataTable->GetName(), *Row.ToString());
+			continue;
+		}
 		DropTableData.Add(Data->DropID, *Data);
 	}
 }
@@ -353,6 +383,11 @@ void UDataTableSubsystem::LoadBuffOnWidgetData()
 	for (auto& Row : Rownames)
 	{
 		FBuffOnWidget* Data = DataTable->FindRow<FBuffOnWidget>(Row, "LoadBuffOnWidgetData");
+		if (!Data)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[LoadBuffOnWidgetData] 行解析失败: %s.%s"), *DataTable->GetName(), *Row.ToString());
+			continue;
+		}
 		Tag2BuffOnWidgetData.Add(Data->Tag, *Data);
 	}
 }
@@ -376,6 +411,11 @@ void UDataTableSubsystem::LoadNPCData()
 	for (auto& Row : Rownames)
 	{
 		FNPCData* Data = DataTable->FindRow<FNPCData>(Row, "LoadNPCData");
+		if (!Data)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[LoadNPCData] 行解析失败: %s.%s"), *DataTable->GetName(), *Row.ToString());
+			continue;
+		}
 		Tag2NPCData.Add(Data->DialogueParticipantTag, *Data);
 	}
 }
