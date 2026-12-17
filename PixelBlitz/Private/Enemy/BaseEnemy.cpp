@@ -57,6 +57,8 @@ void ABaseEnemy::SetPXCharacter(ABasePXCharacter* Character)
 		PXCharacter->OnPlayerDie.RemoveDynamic(this, &ThisClass::Event_OnPlayerDie);
 		
 		PXCharacter = nullptr;
+		// 跟丢/失去玩家：重置视角切一次性标记，允许下次遭遇再次触发
+		bViewCutTriggered = false;
 		if (IsValid(EnemyAIComponent))
 		{
 			EnemyAIComponent->SetPXCharacter(nullptr);
@@ -1400,12 +1402,58 @@ void ABaseEnemy::OnDispel(int DispelLevel, float BasicRate)
 	}
 }
 
+void ABaseEnemy::Tick_ViewCutDamage(float DeltaSeconds)
+{
+	// 0.1s 节流，复刻玩家侧「视角切」的 Delay 节奏，避免每帧扣血
+	ViewCutCheckTimer -= DeltaSeconds;
+	if (ViewCutCheckTimer > 0.f) return;
+	ViewCutCheckTimer = 0.1f;
+
+	if (bDead || !Execute_IsAlive(this)) return;
+
+	UPaperFlipbookComponent* ViewCutSprite = GetSprite();
+	if (!ViewCutSprite) return;
+
+	// InViewCut 内部取玩家控制的 ABasePXCharacter 的 CurBlendYaw 与本 Sprite 朝向比较
+	if (!USpaceFuncLib::InViewCut(ViewCutSprite)) return;
+
+	ABasePXCharacter* Player = Cast<ABasePXCharacter>(UGameplayStatics::GetPlayerPawn(GetWorld(), 0));
+	if (!Player) return;
+	// 玩家死亡/复活中（Revive 末才 SetDead(false)，期间 bDead 恒 true）不触发
+	if (!Execute_IsAlive(Player)) return;
+	// 仅怪物未发现玩家时触发；已锁定目标(PXCharacter 有效)说明已发现，跟丢后 GoPatrol 会清空故可再触发
+	if (PXCharacter.IsValid()) return;
+	// 本次遭遇只触发一次：跟丢前 bViewCutTriggered 保持 true，避免 0.2s 发现窗口内连续扣血致死
+	if (bViewCutTriggered) return;
+
+	// 视角切最远距离 = 当前角色 CurSpringArmLength 的 2 倍：超出距离不触发
+	const float ViewCutMaxDistance = Player->CurSpringArmLength * 2.f;
+	if (GetDistanceTo(Player) > ViewCutMaxDistance) return;
+
+	// 必须传 Maker=玩家：DecreaseHP -> OnBeAttacked 会延迟 0.2s 调 OnSensingPlayer 让怪物发现玩家（吸引注意力/接敌）
+	AActor* Maker = Player;
+	bViewCutTriggered = true;
+
+	if (StateComponent)
+	{
+		StateComponent->DecreaseHP(5, Maker, FVector::ZeroVector, true);
+	}
+
+	// 复刻玩家侧特效 NS_ViewPaperSlash
+	if (UNiagaraSystem* NS_ViewPaperSlash = LoadObject<UNiagaraSystem>(nullptr,
+		TEXT("/Game/Assets/Niagara/_InGame/Skills/NS_ViewPaperSlash.NS_ViewPaperSlash")))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), NS_ViewPaperSlash, GetActorLocation());
+	}
+}
+
 void ABaseEnemy::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Tick_KeepFaceToPixelCharacter(DeltaSeconds);
 	Tick_ActionMove(DeltaSeconds);
 	Tick_SnapOnPlatform(DeltaSeconds);
+	Tick_ViewCutDamage(DeltaSeconds);
 	Tick_OnDieRotation(DeltaSeconds);
 	
 	// 目前只有 HealthWidget

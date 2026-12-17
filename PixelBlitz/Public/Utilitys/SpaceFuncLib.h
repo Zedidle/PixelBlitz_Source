@@ -8,6 +8,8 @@
 #include "Interfaces/Fight_Interface.h"
 #include "SpaceFuncLib.generated.h"
 
+class USceneComponent;
+
 UENUM(BlueprintType)
 enum EWorldDirection
 {
@@ -95,6 +97,11 @@ public:
 	
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Space")
 	static float CalAngle2D(FVector2D A, FVector2D B);
+
+	// 视角切：Sprite 朝向相对玩家视角水平转移角(CurBlendYaw)折返后是否落在切口区间 [80,100]。
+	// 用于快速吸引怪物注意力、减少纸片侧立状态的显示机会。CurBlendYaw 内部取自玩家控制的 ABasePXCharacter。
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Space")
+	static bool InViewCut(USceneComponent* Sprite);
 
 	// 心眼刀：把弱点刷新方位向玩家方位靠拢。偏离超过 BiasAngle 时收拢到边界，本来就在范围内则偏移 0；未学该天赋时原样返回 RandomYaw
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Space")

@@ -3,6 +3,7 @@
 
 #include "Utilitys/SpaceFuncLib.h"
 
+#include "Components/SceneComponent.h"
 #include "Character/BasePXCharacter.h"
 #include "Character/Components/AbilityComponent.h"
 #include "CollisionDebugDrawingPublic.h"
@@ -353,6 +354,21 @@ float USpaceFuncLib::CalAngle2D(FVector2D A, FVector2D B)
 {
 	float Angle = UKismetMathLibrary::DegAcos(FVector2D::DotProduct(A.GetSafeNormal(), B.GetSafeNormal()));
 	return Angle;
+}
+
+bool USpaceFuncLib::InViewCut(USceneComponent* Sprite)
+{
+	if (!Sprite || !Sprite->GetWorld()) return false;
+
+	// CurBlendYaw 由玩家控制的 ABasePXCharacter 提供
+	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(Sprite->GetWorld(), 0);
+	ABasePXCharacter* PXCharacter = Cast<ABasePXCharacter>(PlayerPawn);
+	if (!PXCharacter) return false;
+
+	// 复刻原蓝图 InViewCut：Abs(Percent(CurBlendYaw - SpriteYaw, 180)) ∈ [80, 100]
+	const float SpriteYaw = Sprite->GetComponentRotation().Yaw;
+	const float Folded = FMath::Abs(FMath::Fmod(PXCharacter->CurBlendYaw - SpriteYaw, 180.f));
+	return Folded >= 80.f && Folded <= 100.f;
 }
 
 float USpaceFuncLib::GetWeakPointBiasYaw(AActor* Enemy, float RandomYaw, int PlayerIndex, float DefaultBiasAngle)

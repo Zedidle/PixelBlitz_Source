@@ -126,7 +126,7 @@ class ABasePXCharacter;
 
 
 UCLASS(Abstract)
-class PIXELBLITZ_API ABaseEnemy : public APaperZDCharacter, public IFight_Interface, public IEnemyAI_Interface, public IAbilitySystemInterface
+	class PIXELBLITZ_API ABaseEnemy : public APaperZDCharacter, public IFight_Interface, public IEnemyAI_Interface, public IAbilitySystemInterface
 {
 	GENERATED_BODY()
 
@@ -448,7 +448,13 @@ protected:
 	void Tick_KeepFaceToPixelCharacter(float DeltaSeconds);
 	void Tick_ActionMove(float DeltaSeconds);
 	void Tick_SnapOnPlatform(float DeltaSeconds);
-	
+
+	// 视角切伤害：Sprite 侧对玩家视角成纸片时，对它施加扣血+特效（0.1s 节流，复刻玩家侧视角切节奏）
+	void Tick_ViewCutDamage(float DeltaSeconds);
+	float ViewCutCheckTimer = 0.f;
+	// 本次遭遇是否已触发过视角切（跟丢清空 PXCharacter 前只触发一次，防 0.2s 发现窗口内连扣致死）
+	bool bViewCutTriggered = false;
+
 	float DieRotationValue = 360;
 	int RotationType = 0;  // 0:Pitch, 1:Yaw, 2:Roll
 	bool RotationRot = false; // 顺逆
