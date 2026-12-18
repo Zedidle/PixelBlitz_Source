@@ -5,6 +5,8 @@
 
 #include "AbilitySystemComponent.h"
 #include "Animation/BasePXAnimInstance.h"
+#include "AnimSequences/PaperZDAnimSequence.h"
+#include "PaperZDAnimInstance.h"
 #include "AnimSequences/Players/PaperZDAnimPlayer.h"
 #include "PaperFlipbookComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -245,6 +247,15 @@ void ABasePXCharacter::Tick_SpriteRotation(float DeltaSeconds)
 	if (!MovementComponent || !GetSprite())
 	{
 		// SetAnimPlayerPlaybackReversed(false);
+		return;
+	}
+
+	// 击退写权：硬直期间锁定 Sprite 朝向，让固定"向左倒飞"动画的倒飞方向对齐实际击退方向。
+	// 漂移逻辑按"面朝速度方向"翻转，与倒飞姿势相反，故必须在此提前接管。优先级高于瞄准。
+	if (bKnockbackFacingLock)
+	{
+		DeltaBlendYaw = 0;
+		GetSprite()->SetWorldRotation(FRotator(0, KnockbackFacingYaw, 0));
 		return;
 	}
 
@@ -1751,17 +1762,51 @@ void ABasePXCharacter::PowerRepulsion_Implementation(float Power)
 	bRepulsion = true;
 	// 击退硬直打断蓄力（含空中缓存），先于硬直结算执行
 	CancelAttackHold(false);
-	OutOfControl(Power/1000);
+	const float StunDuration = Power / 1000.0f;
+	OutOfControl(StunDuration);
 
-	UTimerManagerFuncLib::SetDelaySafe(GetWorld(), this, [](ABasePXCharacter* Character)
+	// 强击退动画：走 AnimBP 的 DefaultSlot 覆盖槽（PaperZD 的蒙太奇等价物），按角色 DataAsset 配置。
+	// DataAsset 未配 Anim_Knockback 时退化为原有表现（朝向也不锁），不影响其它角色。
+	bool bPlayedKnockbackOverride = false;
+	if (DataAsset)
+	{
+		if (const UPaperZDAnimSequence* KnockbackAnim = DataAsset->Anim_Knockback.LoadSynchronous())
+		{
+			if (UPaperZDAnimInstance* ZDAnimInstance = GetAnimInstance())
+			{
+				// 倒飞朝向直接取击退力的世界方向角：3D 世界里力方向是连续量，无需"屏幕左右"二值镜像。
+				// 方向取 StateComponent::KnockBack 缓存的最终冲量 KnockbackForceDir2D，而非 Velocity
+				// （硬直期 Velocity 会被 StopMovementImmediately/摩擦/碰撞改写，不再是击退方向）。
+				KnockbackFacingYaw = KnockbackForceDir2D.Rotation().Yaw + 180.f;
+				bKnockbackFacingLock = true;
+
+				float AnimationLength = 0.0f;
+				ZDAnimInstance->K2_PlayAnimationOverride(KnockbackAnim, AnimationLength, FName(TEXT("DefaultSlot")));
+				++KnockbackOverrideSerial;
+				bPlayedKnockbackOverride = true;
+			}
+		}
+	}
+
+	const int32 ExpectedSerial = KnockbackOverrideSerial;
+	UTimerManagerFuncLib::SetDelaySafe(GetWorld(), this, [](ABasePXCharacter* Character, int32 Serial, bool bPlayedOverride)
 	{
 		Character->bRepulsion = false;
+		// 动画解除时间对齐硬直解除时间；仅当期间没有更新的一次强击退时才停，避免连击串扰。
+		if (bPlayedOverride && Character->KnockbackOverrideSerial == Serial)
+		{
+			Character->bKnockbackFacingLock = false; // 归还 Sprite 朝向写权给漂移逻辑
+			if (UPaperZDAnimInstance* ZDAnimInstance = Character->GetAnimInstance())
+			{
+				ZDAnimInstance->StopAllAnimationOverrides();
+			}
+		}
 		UCommonFuncLib::SpawnFloatingText(LOCTEXT("BUFF_DE-STUN", "解除硬直"),
 			Character->GetActorLocation(),
 		FLinearColor(0.68, 0.35, 1.0f, 1.0f),
 			FVector2D(0.8, 0.8)
 		);
-	}, Power/1000);
+	}, StunDuration, ExpectedSerial, bPlayedKnockbackOverride);
 }
 
 void ABasePXCharacter::OnBeAttacked_Invulnerable_Implementation()

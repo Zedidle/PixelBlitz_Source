@@ -357,6 +357,19 @@ public:
 	// 处于击退的硬直状态
 	UPROPERTY(BlueprintReadOnly, Category = Movement)
 	bool bRepulsion;
+
+	// 强击退覆盖动画代次：连续受击时旧硬直定时器不得掐断新一次击退动画
+	int32 KnockbackOverrideSerial = 0;
+
+	// 强击退倒飞朝向写权：击退动画是固定"向左倒飞"姿势，硬直期间接管 Sprite 旋转，
+	// 使倒飞方向与击退方向一致（漂移逻辑按"面朝速度方向"翻转，与倒飞方向恰好相反）。
+	bool bKnockbackFacingLock = false;
+	float KnockbackFacingYaw = 0.f;
+
+	// 实际击退力方向（世界空间水平，= 玩家位置-怪物位置），由 StateComponent::KnockBack 写入。
+	// PowerRepulsion 接口只传力度，方向走此缓存；用它而非 Velocity（硬直期会被物理改写）。
+	FVector KnockbackForceDir2D = FVector::ZeroVector;
+	void SetKnockbackForceDir(const FVector& InDir) { KnockbackForceDir2D = InDir.GetSafeNormal2D(); }
 	
 	UPROPERTY(BlueprintReadOnly, Category = Movement)
 	bool bJumping;

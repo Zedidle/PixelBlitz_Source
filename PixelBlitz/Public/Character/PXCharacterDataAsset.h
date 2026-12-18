@@ -10,6 +10,7 @@
 #include "PXCharacterDataAsset.generated.h"
 
 class ABaseWeapon;
+class UPaperZDAnimSequence;
 
 UCLASS()
 class PIXELBLITZ_API UPXCharacterDataAsset : public UDataAsset
@@ -98,4 +99,10 @@ public:
 	// 蓄力期间移速惩罚开关（Projectile 原路径始终生效，不受此项影响）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "HeroDataAsset | AttackHold")
 	bool bAttackHoldSlowDown = false;
+
+	// ---- 强击退表现 ----
+	// 强效击退时以 AnimBP 的 DefaultSlot 覆盖槽播放的动画（蒙太奇式）；留空则退化为原有的震屏/手柄反馈。
+	// 覆盖动画的解除时间与击退硬直解除时间一致（由 ABasePXCharacter::PowerRepulsion_Implementation 驱动）。
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HeroDataAsset | Anim")
+	TSoftObjectPtr<UPaperZDAnimSequence> Anim_Knockback;
 };

@@ -14,6 +14,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "PixelBlitz.h"
 #include "Character/Components/AbilityComponent.h"
+#include "Character/BasePXCharacter.h"
 #include "Core/PXGameState.h"
 #include "GAS/PXASComponent.h"
 #include "Settings/PXSettingsShared.h"
@@ -411,6 +412,12 @@ void UStateComponent::KnockBack(FVector Repel, AActor* Maker)
 		{
 			UGameplayStatics::PlayWorldCameraShake(World, CameraShakeDataAsset->PlayerHitedShake_Powerful,
 				ownerLocation, 0, 500, 0.2, true);
+		}
+		// 强击退动画方向走缓存：PowerRepulsion 接口只传力度，方向由此写入角色。
+		// 有意反向 cast 具体角色类（单一消费者），不引入接口间接层；Repel 已是 CalRepel 后的最终冲量。
+		if (ABasePXCharacter* PXCharacter = Cast<ABasePXCharacter>(GetOwner()))
+		{
+			PXCharacter->SetKnockbackForceDir(Repel);
 		}
 		IFight_Interface::Execute_PowerRepulsion(GetOwner(), Repel.Size());
 
