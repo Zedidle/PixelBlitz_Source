@@ -29,7 +29,8 @@ enum class EFloatingTextAnimType : uint8
 
 #pragma region EChineseHour
 // 十二时辰：每个时辰 2 小时（子时跨零点）
-// 用途：LevelWeatherRate.TimeOfDayRate 的时段权重键；经 ChineseHourToTime 换算成 PassDayTime 的 Time
+// 用途：EWeatherTime 组合项的第二维（时辰）；经 ChineseHourToTime 换算成 PassDayTime 的 Time
+// 注：旧 LevelWeatherRate.TimeOfDayRate 独立权重表已废弃，改为 EWeatherTime 原子组合表
 UENUM(BlueprintType)
 enum class EChineseHour : uint8
 {
@@ -45,6 +46,41 @@ enum class EChineseHour : uint8
 	You UMETA(DisplayName = "酉时 17:00-19:00"),
 	Xu UMETA(DisplayName = "戌时 19:00-21:00"),
 	Hai UMETA(DisplayName = "亥时 21:00-23:00"),
+};
+#pragma endregion
+
+#pragma region EWeatherTime
+// 关卡级"天气×时辰"原子组合白名单（2026-12-18 用户定稿）。
+// 一个枚举值 = 一个已校准安全组合；LevelWeatherRate 只抽这一个维度，杜绝旧版"天气池 × 时辰池"
+// 两个独立概率表交叉时撞出禁玩极端组合（夜×暴风雪近全黑、正午晴×雪过曝）的问题——表即白名单。
+// 枚举项名 = <天气>_<时辰>；映射 WeatherTimeUtil::Parse（见 PXCustomStruct.h）还原成 (EWeatherDetail, EChineseHour)。
+// 精选原则：只收录 Lighting_Direction_Presets_v1.0.md 各主题主导/备选 + 已验证安全档；
+// 通用禁忌（夜×大雨/雷阵雨/暴风雪/沙暴/大雾、白天晴×雪、夜雷阵雨闪电过曝）一律不入。
+// 定义放在本文件（与 EChineseHour 同域）：CommonFuncLib 的 UFUNCTION 用它作参数，UHT 需完整定义，
+// 若放在 PXCustomStruct.h（反向 include 本文件）会触发循环依赖。枚举项因 UHT 限制须手写。
+UENUM(BlueprintType, meta = (ScriptName = "WeatherTime"))
+enum class EWeatherTime : uint8
+{
+	None UMETA(DisplayName = "无"),
+	// —— 夜（潜行 / 险线）——
+	ClearSky_Zi   UMETA(DisplayName = "万里无云 | 子时 23:00-01:00"),
+	ClearSky_Hai  UMETA(DisplayName = "万里无云 | 亥时 21:00-23:00"),
+	FewClouds_Zi  UMETA(DisplayName = "少云 | 子时 23:00-01:00"),
+	FewClouds_Hai UMETA(DisplayName = "少云 | 亥时 21:00-23:00"),
+	Cloudy_Hai    UMETA(DisplayName = "多云 | 亥时 21:00-23:00"),
+	QuietRain_Hai UMETA(DisplayName = "静雨 | 亥时 21:00-23:00"),
+	// —— 黎明 / 白天（启程 / 对峙）——
+	FewClouds_Mao    UMETA(DisplayName = "少云 | 卯时 05:00-07:00"),
+	ClearSky_Mao     UMETA(DisplayName = "万里无云 | 卯时 05:00-07:00"),
+	QuietRain_Chen   UMETA(DisplayName = "静雨 | 辰时 07:00-09:00"),
+	ClearSky_Wu      UMETA(DisplayName = "万里无云 | 午时 11:00-13:00"),
+	FewClouds_Wu     UMETA(DisplayName = "少云 | 午时 11:00-13:00"),
+	Cloudy_Wu        UMETA(DisplayName = "多云 | 午时 11:00-13:00"),
+	DenseOvercast_Wu UMETA(DisplayName = "乌云密布 | 午时 11:00-13:00"),
+	// —— 黄昏（决战前压）——
+	FewClouds_You     UMETA(DisplayName = "少云 | 酉时 17:00-19:00"),
+	DenseOvercast_You UMETA(DisplayName = "乌云密布 | 酉时 17:00-19:00"),
+	SandDust_You      UMETA(DisplayName = "风沙尘 | 酉时 17:00-19:00"),
 };
 #pragma endregion
 
@@ -95,9 +131,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Common | Weather")
 	static float ChineseHourToTime(EChineseHour Hour, bool bRandom = true);
 
-	// 一步到位：按权重抽时辰，再在时段内随机，直接得到 PassDayTime 的 Time
+	// 一步到位：从"天气×时辰"组合权重表抽一个组合，取其时辰在时段内随机，直接得到 PassDayTime 的 Time。
+	// 入参为 EWeatherTime 组合表（LevelWeatherRate.WeatherTimeRate）；旧 TMap<EChineseHour,int> 独立时辰表已废弃。
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Common | Weather")
-	static float CalRandTimeByChineseHourRate(const TMap<EChineseHour, int32>& M, bool& bSuccess);
+	static float CalRandTimeByChineseHourRate(const TMap<EWeatherTime, int32>& M, bool& bSuccess);
 
 
 	template<typename T>

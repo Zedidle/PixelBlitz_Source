@@ -395,15 +395,27 @@ void UWeatherSubsystem::MakeWeatherEffect()
 		DayTimeEffects = &DayTimeEffectSight->NightEffects;
 	}
 	
+	// H1（2026-12-18）：缓存比较/赋值从 actor 循环内移到循环外。
+	// 旧代码把 DayTimeNameString/WeatherNameString 的比较与赋值写在循环里，
+	// 导致：只有第一个有 BuffComp 的 actor 拿到 BUFF，缓存随即命中，其余 actor
+	// （含后生成的敌人、UI）永远拿不到；若首次调用时场上无 actor 则空转不更新，
+	// 但一旦有 actor 刷过，缓存就锁死。改为先算变化、循环内对每个 actor 都施加，
+	// 循环末尾再更新缓存；缓存仅在确实处理过 actor 后才写，保留"未就绪→重试"能力。
+	const FString NewDayTimeName = DayTimeName.ToString();
+	const FString NewWeatherName = GS->WeatherName.ToString();
+	const bool bDayTimeChanged = DayTimeNameString != NewDayTimeName;
+	const bool bWeatherChanged = !GS->WeatherName.IsEmpty() && WeatherNameString != NewWeatherName;
+	bool bAnyActorProcessed = false;
+
 	for (auto& Actor : FoundActors)
 	{
 		UBuffComponent* BuffComp = Actor->GetComponentByClass<UBuffComponent>();
 		if (!BuffComp) continue;
+		bAnyActorProcessed = true;
 
 		// 时分影响
-		if (DayTimeNameString != DayTimeName.ToString())
+		if (bDayTimeChanged)
 		{
-			DayTimeNameString = DayTimeName.ToString();
 			BuffComp->RemoveBuff(DayTimeTag, true);
 
 			// 一档可配多条：逐条按元素自带属性施加（RemoveBuff 已把旧档全部清掉）
@@ -419,21 +431,20 @@ void UWeatherSubsystem::MakeWeatherEffect()
 		}
 
 		// 天气影响
-		if (!GS->WeatherName.IsEmpty() && WeatherNameString != GS->WeatherName.ToString())
+		if (bWeatherChanged)
 		{
-			WeatherNameString = GS->WeatherName.ToString();
 			BuffComp->RemoveBuff(WeatherTag, true);
-			
+
 			FAttributeEffect EffectSight = FAttributeEffect(EPXAttribute::CurSight, GS->WeatherEffect.SightPercent);
 			BuffComp->AddAttributeEffect(WeatherTag, EffectSight);
 
 			FAttributeEffect EffectSpeed = FAttributeEffect(EPXAttribute::CurSpeed, GS->WeatherEffect.MoveSpeedEffectPercent);
 			BuffComp->AddAttributeEffect(WeatherTag, EffectSpeed);
-			
+
 			AddWeatherBuffOnWidget(Actor, BuffComp);
 		}
-		
-		// 针对玩家的血量影响
+
+		// 针对玩家的血量影响（与缓存无关，每个玩家每次都重施加，保持原语义）
 		if (Cast<ABasePXCharacter>(Actor) && GameDataAsset->GE_WeatherEffect_HP)
 		{
 			if (const IAbilitySystemInterface* ASI = Cast<IAbilitySystemInterface>(Actor))
@@ -450,5 +461,12 @@ void UWeatherSubsystem::MakeWeatherEffect()
 				}
 			}
 		}
+	}
+
+	// 仅在确实处理过 actor 后写缓存：空转时不写，后续角色/UI 就绪时可重试补刷
+	if (bAnyActorProcessed)
+	{
+		if (bDayTimeChanged) DayTimeNameString = NewDayTimeName;
+		if (bWeatherChanged) WeatherNameString = NewWeatherName;
 	}
 }

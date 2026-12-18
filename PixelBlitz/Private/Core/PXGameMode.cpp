@@ -454,6 +454,11 @@ void APXGameMode::OnLevelStarted_Implementation()
 	UPXAudioSubsystem* AudioSubsystem = UPXAudioSubsystem::GetInstance(this);
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(AudioSubsystem);
 
+	if (APXGameState* GS = UPXGameplayStatics::GetGameState(World))
+	{
+		GS->RandWeatherTime();
+	}
+
 	if (const FLevelData* Data = DataTableSubsystem->GetLevelDataByKey(CurLevelName))
 	{
 		AudioSubsystem->PlayBGM(Data->BGM.LoadSynchronous());
@@ -687,7 +692,7 @@ void APXGameMode::TestWeather(const FString& WeatherInput)
 		return;
 	}
 
-	// SetWeather 只更新 WeatherName/WeatherEffect/UDW 画面，不写 CurWeatherDetail（只有 RandomWeather/ForceWeather 分支写），
+	// SetWeather 只更新 WeatherName/WeatherEffect/UDW 画面，不写 CurWeatherDetail（只有 RandWeatherTime/ForceWeather 分支写），
 	// 必须在此同步，否则 DumpCombo 的天气枚举与实际生效天气错位
 	GS->CurWeatherDetail = Weather;
 	GS->SetWeather(Weather);
@@ -712,7 +717,7 @@ void APXGameMode::TestTime(const FString& TimeInput)
 	}
 
 	// DirectSet=true 直接跳转（BP 的 Transition Time Of Day 允许回拨）；档位由 BP CheckNewDayTimeType 每 0.2s 轮询刷新
-	// bAbortWeatherChange=true：跨档触发 EventOnDayTimeTypeChanged 时不执行 RandomWeather，避免覆盖 TestWeather 手动设定的天气；
+	// bAbortWeatherChange=true：跨档触发 EventOnDayTimeTypeChanged 时不执行 RandWeatherTime，避免覆盖 TestWeather 手动设定的天气；
 	// 该事件里的 MakeWeatherEffect 仍会执行，Buff 照常刷新
 	GS->PassDayTime(NewTime, true, true, 3.0f);
 	UE_LOG(LogTemp, Log, TEXT("[TestCombo] 时辰已设为 %s（HHMM=%.0f，预期档位=%s，GameState.DayTimeType 将于 0.2s 轮询后刷新）"),

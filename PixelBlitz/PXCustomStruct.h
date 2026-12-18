@@ -219,6 +219,53 @@ enum class EWeatherDetail : uint8
 
 #pragma endregion
 
+#pragma region EWeatherTime
+// EWeatherTime 枚举定义已移至 CommonFuncLib.h（与 EChineseHour 同域）——因其被 CommonFuncLib 的
+// UFUNCTION 用作参数，UHT 需完整定义，放在本文件会与"本文件 include CommonFuncLib.h"形成循环依赖。
+// 此处只保留 枚举→(天气,时辰) 的映射（依赖本文件的 EWeatherDetail），供 C++ 抽签解析。
+
+// 映射表单一真相源：新增/删除组合只改这里 + CommonFuncLib.h 的 UENUM 两项，保持顺序一致。
+#define PX_WEATHER_TIME_COMBOS(X) \
+	X(ClearSky_Zi,   ClearSky,      Zi)   \
+	X(ClearSky_Hai,  ClearSky,      Hai)  \
+	X(FewClouds_Zi,  FewClouds,     Zi)   \
+	X(FewClouds_Hai, FewClouds,     Hai)  \
+	X(Cloudy_Hai,    Cloudy,        Hai)  \
+	X(QuietRain_Hai, QuietRain,     Hai)  \
+	X(FewClouds_Mao,    FewClouds,   Mao)  \
+	X(ClearSky_Mao,     ClearSky,    Mao)  \
+	X(QuietRain_Chen,   QuietRain,   Chen) \
+	X(ClearSky_Wu,      ClearSky,    Wu)   \
+	X(FewClouds_Wu,     FewClouds,   Wu)   \
+	X(Cloudy_Wu,        Cloudy,      Wu)   \
+	X(DenseOvercast_Wu, DenseOvercast, Wu) \
+	X(FewClouds_You,     FewClouds,     You) \
+	X(DenseOvercast_You, DenseOvercast, You) \
+	X(SandDust_You,      SandDust,      You)
+
+namespace WeatherTimeUtil
+{
+	struct FCombo { EWeatherTime WT; EWeatherDetail Weather; EChineseHour Hour; };
+
+	static const FCombo GCombos[] = {
+#define PX_WTP(NAME, WEATHER, HOUR) { EWeatherTime::NAME, EWeatherDetail::WEATHER, EChineseHour::HOUR },
+		PX_WEATHER_TIME_COMBOS(PX_WTP)
+#undef PX_WTP
+	};
+
+	// 解析失败返回 false（None / 未登记项）；调用方按"保持现状"处理。
+	inline bool Parse(EWeatherTime WT, EWeatherDetail& OutWeather, EChineseHour& OutHour)
+	{
+		for (const FCombo& C : GCombos)
+		{
+			if (C.WT == WT) { OutWeather = C.Weather; OutHour = C.Hour; return true; }
+		}
+		return false;
+	}
+}
+#undef PX_WEATHER_TIME_COMBOS
+#pragma endregion
+
 #pragma region EStyleType
 UENUM(BlueprintType)
 enum class EStyleType : uint8
@@ -859,10 +906,6 @@ USTRUCT(BlueprintType)
 struct FUDSLevelArgs : public FTableRowBase
 {
 	GENERATED_BODY()
-
-	// 如 L1_HomingMoon 直接对照关卡文件名
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting")
-	FName LevelName;
 	
 	// 是否应用本行参数（false 时跳过该关卡，使用 UDS 默认）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting")
@@ -938,9 +981,5 @@ struct FUDSLevelArgs : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting", meta = (DisplayName = "Exposure Bias Dusty"))
 	float ExposureBiasDusty = 0.0f;
-
-	// 备注：校准说明/日期，不参与逻辑
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UDSLevelLighting")
-	FText Note;
 };
 #pragma endregion

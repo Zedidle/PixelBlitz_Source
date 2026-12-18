@@ -2,6 +2,7 @@
 
 
 #include "Utilitys/CommonFuncLib.h"
+#include "PXCustomStruct.h" // EWeatherTime / WeatherTimeUtil::Parse / EWeatherDetail
 #include "Controller/PXPlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "PixelBlitz/PixelBlitz.h"
@@ -171,10 +172,20 @@ float UCommonFuncLib::ChineseHourToTime(EChineseHour Hour, bool bRandom)
 	return bRandom ? FMath::FRandRange(Range.X, Range.Y) : (Range.X + Range.Y) * 0.5f;
 }
 
-float UCommonFuncLib::CalRandTimeByChineseHourRate(const TMap<EChineseHour, int32>& M, bool& bSuccess)
+float UCommonFuncLib::CalRandTimeByChineseHourRate(const TMap<EWeatherTime, int32>& M, bool& bSuccess)
 {
+	// 从"天气×时辰"组合权重表抽一个组合，取该组合的时辰在时段内随机，得到 PassDayTime 的 Time。
+	// 组合→时辰的映射复用 WeatherTimeUtil::Parse（与 EWeatherTime 枚举同一真相源），不另建表。
+	EWeatherTime WT = EWeatherTime::None;
+	if (!CalRandomMap(M, WT) || WT == EWeatherTime::None)
+	{
+		bSuccess = false;
+		return 0.f;
+	}
+
+	EWeatherDetail Weather = EWeatherDetail::None;
 	EChineseHour Hour = EChineseHour::Zi;
-	bSuccess = CalRandomMap(M, Hour);
+	bSuccess = WeatherTimeUtil::Parse(WT, Weather, Hour);
 	return bSuccess ? ChineseHourToTime(Hour, true) : 0.f;
 }
 

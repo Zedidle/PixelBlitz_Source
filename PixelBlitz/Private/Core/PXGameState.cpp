@@ -37,19 +37,17 @@ void APXGameState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void APXGameState::EventOnDayTimeTypeChanged_Implementation()
 {
-	if (!bAbortWeatherChange)
+	// H3（2026-12-18）：天气已改为关卡级组合白名单、进关时抽一次并锁定。
+	// 旧的"每次跨档 RandWeatherTime 重抽"是正常游玩中天气/明暗突变的直接元凶，已移除。
+	// 仅保留 ForceWeather 演出钩子（PassDayTime 传入的临时强制天气，如禁玩组合演出段）。
+	if (!bAbortWeatherChange && ForceWeather != EWeatherDetail::None)
 	{
-		if (ForceWeather != EWeatherDetail::None)
-		{
-			CurWeatherDetail = ForceWeather;
-			SetWeather(CurWeatherDetail);
-		}
-		else
-		{
-			RandomWeather();
-		}
+		CurWeatherDetail = ForceWeather;
+		SetWeather(CurWeatherDetail);
 	}
 
+	// 时辰档变化后仍需刷新环境 BUFF（黎明/白天/黄昏/黑夜的视距属性不同）。
+	// MakeWeatherEffect 幂等：天气没变则不会重施加天气 BUFF，只更新时辰 BUFF。
 	if (UWeatherSubsystem* WeatherSubsystem = UWeatherSubsystem::GetInstance(this))
 	{
 		WeatherSubsystem->MakeWeatherEffect();
@@ -91,24 +89,46 @@ EDayTimeType APXGameState::CalDayTimeType(float NewTimeOfDay) const
 	return EDayTimeType::Night;
 }
 
-void APXGameState::RandomWeather()
+void APXGameState::RandWeatherTime()
 {
-	UPXGameInstance* GameInstance= GetGameInstance<UPXGameInstance>();
-	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(GameInstance);
-
+	// 守卫：仅对配置了 LevelWeatherRate 行的关卡抽签。新手关/主菜单无行 → 保持 UDS 默认氛围，
+	// 不被套进昼夜组合（原逻辑对空表静默跳过，行为一致）。
+	UPXGameInstance* GameInstance = GetGameInstance<UPXGameInstance>();
+	if (!GameInstance) return;
 	UDataTableSubsystem* DataTableSubsystem = GameInstance->GetSubsystem<UDataTableSubsystem>();
-	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(DataTableSubsystem);
-	
-	if (UDataTable* Data= DataTableSubsystem->GetLevelWeatherRateData())
-	{
-		FName LevelName = GameInstance->GetCurLevelName(true);
-		if (FLevelWeatherRate* WeatherRateData = Data->FindRow<FLevelWeatherRate>(LevelName, TEXT("GetLevelWeatherRateData")))
-		{
-			UCommonFuncLib::CalRandomMap(WeatherRateData->WeatherRate, CurWeatherDetail);
-		}
-	}
+	if (!DataTableSubsystem) return;
+	UDataTable* Data = DataTableSubsystem->GetLevelWeatherRateData();
+	if (!Data) return;
+	const FName LevelName = GameInstance->GetCurLevelName(true);
+	FLevelWeatherRate* Row = Data->FindRow<FLevelWeatherRate>(LevelName, TEXT("RandWeatherTime"));
+	if (!Row) return;
 
-	SetWeather(CurWeatherDetail);
+	// EWeatherTime 原子组合白名单（2026-12-18 定稿）：
+	// WeatherTimeRate 只抽一个维度——一个枚举值就是一个"天气×时辰"安全组合，表即白名单。
+	// 从根上杜绝旧版"天气池 × 时辰池"独立抽签撞出禁玩极端组合；空表关卡保持现状不抽。
+	// 原 BP（GM_Pixel "时分"段：GetDataTableRow→Break→CalRandTimeByChineseHourRate→PassDayTime）
+	// 逻辑已合并至此，蓝图那段可删除——避免 BP/C++ 双份抽签各跑一次。
+	EWeatherTime PickWT = EWeatherTime::None;
+	if (!UCommonFuncLib::CalRandomMap(Row->WeatherTimeRate, PickWT) || PickWT == EWeatherTime::None) return;
+
+	EWeatherDetail PickWeather = EWeatherDetail::None;
+	EChineseHour PickHour = EChineseHour::Zi;
+	if (!WeatherTimeUtil::Parse(PickWT, PickWeather, PickHour)) return;
+
+	CurWeatherDetail = PickWeather;
+	SetWeather(CurWeatherDetail);  // H2：内部已触发 MakeWeatherEffect 刷新 BUFF/UI
+
+	// 时辰 → 该时段内随机 HHMM 刻度；档位同帧锁步，不等 BP 0.2s 轮询，消除"预期档位≠实际档位"错位窗口。
+	TimeOfDay = UCommonFuncLib::ChineseHourToTime(PickHour, true);
+	DayTimeType = CalDayTimeType(TimeOfDay);
+	// 对齐原 BP 的 PassDayTime：DirectSet=true 直接把 UDS 时钟拨到该时刻；
+	// AbortWeatherChange=false：H3 已移除跨档重抽，无需再禁；传 true 会把 bAbortWeatherChange 永久置位
+	// （该标志无复位路径），反而关掉 ForceWeather 演出钩子。TransitionDuration=5.0（UDW 天气过渡约 5s）。
+	PassDayTime(TimeOfDay, true, false, 5.0f);
+
+	UE_LOG(LogTemp, Log, TEXT("[RandWeatherTime] 关卡级组合抽签: 组合=%s 天气=%s 时辰=%.0f 档位=%s"),
+		*UEnum::GetValueAsString(PickWT), *UEnum::GetValueAsString(CurWeatherDetail), TimeOfDay,
+		*UEnum::GetValueAsString(DayTimeType));
 }
 
 void APXGameState::DealUI_Implementation()
@@ -225,6 +245,15 @@ void APXGameState::SetWeather(EWeatherDetail Weather)
 	WeatherEffect = WeatherData->WeatherEffect;
 
 	BP_SetWeather(WeatherData->WeatherSetting);
+
+	// H2（2026-12-18）：任何天气变更路径（RandWeatherTime / ForceWeather / 演出 / TestWeather）
+	// 统一在这里刷新环境 BUFF 与 UI。旧逻辑只在 OnGameStart/跨档事件刷新，SetWeather 单独
+	// 调用时 BUFF/UI 不跟随。MakeWeatherEffect 幂等（缓存命中跳过属性施加），与
+	// EventOnDayTimeTypeChanged / OnGameStart 里的调用叠加无副作用。
+	if (UWeatherSubsystem* WeatherSubsystem = UWeatherSubsystem::GetInstance(this))
+	{
+		WeatherSubsystem->MakeWeatherEffect();
+	}
 }
 
 bool APXGameState::IsAllMonsterDie()
@@ -321,6 +350,9 @@ void APXGameState::OnGameStart()
 
 	UGameInstance* GameInstance = GetGameInstance();
 	CHECK_RAW_POINTER_IS_VALID_OR_RETURN(GameInstance)
+
+	// H3：天气×时辰组合抽签已移至 APXGameMode::OnLevelStarted_Implementation（进关即抽，早于本函数的 spawn enemy）。
+	// 此处不再重抽：OnGameStart 受技能选择/倒计时 UI 分支影响，时机偏晚；二次抽签会造成局内天气突变。
 
 	for (AEnemySpawner* Enemy : TActorRange<AEnemySpawner>(World)) {
 		if (IsValid(Enemy)) {

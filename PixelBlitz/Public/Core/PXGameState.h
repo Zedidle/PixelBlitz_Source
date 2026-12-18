@@ -46,13 +46,11 @@ struct FLevelWeatherRate: public FTableRowBase
 {
 	GENERATED_BODY()
 
-	// 天气权重（细分天气，与 Weather 表各行 WeatherDetail 对应）；经 RandomWeather 抽取后按 WeatherDetail 匹配 Weather 表
+	// 关卡级"天气×时辰"原子组合权重表（白名单 = 这里配了哪些组合）。
+	// 只抽这一个维度，杜绝旧版两表独立抽签撞出禁玩极端组合；EWeatherTime 枚举项即安全组合，
+	// 经 WeatherTimeUtil::Parse 还原成 (EWeatherDetail, EChineseHour) 再驱动 SetWeather / PassDayTime。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather")
-	TMap<EWeatherDetail, int> WeatherRate;
-
-	// 时段权重（十二时辰）；用 UCommonFuncLib::CalRandTimeByChineseHourRate / ChineseHourToTime 换算成 PassDayTime 的 Time
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather")
-	TMap<EChineseHour, int> TimeOfDayRate;
+	TMap<EWeatherTime, int> WeatherTimeRate;
 };
 
 USTRUCT(BlueprintType)
@@ -154,7 +152,7 @@ public:
 	
 	// 每一个关卡都有随机的天气
 	UFUNCTION(BlueprintCallable, Category = "GameState | Weather")
-	void RandomWeather();
+	void RandWeatherTime();
 	
 	UFUNCTION(BlueprintCallable, Category = "GameState | Weather")
 	void PassDayTime(float Time, bool DirectSet, bool AbortWeatherChange = false, float TransitionDuration = 3, EWeatherDetail _ForceWeather = EWeatherDetail::None);
